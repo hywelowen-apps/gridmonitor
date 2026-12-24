@@ -2,7 +2,7 @@ import { findCountry } from "../src/countries.ts";
 import { type Flow, type Flows, netFlows, PLACES } from "../src/flows.ts";
 import type { Live } from "../src/model.ts";
 import { formatTime, svg } from "./chart.ts";
-import { arrow, type Box, placeLabel } from "./geometry.ts";
+import { arrow, type Box, clampView, type Extent, placeLabel, type View, type XY, zoomView } from "./geometry.ts";
 import { HEIGHT, POINTS, REST, SHAPES, WIDTH } from "./map-data.ts";
 import { drawMix } from "./mix.ts";
 import { $, fillTable, gw, percent } from "./ui.ts";
@@ -26,12 +26,14 @@ const green = (share: number | undefined) =>
 const BIG = 700, BIG_ON_PHONES = 1500;
 /** These always show it, even if it has to overlap something. */
 const BIGGEST = 2000;
+/** How much the buttons and keys zoom by. */
+const STEP = 1.5;
 const ukTime = (ts: number) => formatTime(ts, 300, "Europe/London");
 
 export function startMap(get: Get, openCountry: (code: string) => void) {
   const root = $("map"), panel = $("map-panel");
-  const el = svg("svg", { role: "group", "aria-label": "Map of electricity flows. Use the arrow keys to move between countries and Enter to select one." });
-  const lines = svg("g", {}), heads = svg("g", {}), codes = svg("g", {}), amounts = svg("g", {});
+  const el = svg("svg", { role: "group", "aria-label": "Map of electricity flows. Use the arrow keys to move between countries, Enter to select one, and plus and minus to zoom." });
+  const lines = svg("g", {}), codes = svg("g", {}), amounts = svg("g", {});
   el.append(svg("path", { class: "rest", d: REST }));
 
   let flows: Flow[] = [];
@@ -40,6 +42,8 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
   let lowCarbon: Record<string, number> = {};
   let picked: string | null = null;
   let unit = 1; // map units per screen pixel
+  let width = 0; // of the map on screen, in pixels
+  let view: View = { x: 0, y: 0, across: WIDTH };
   let request = 0;
 
   const places = new Map<string, SVGElement>();
@@ -58,7 +62,7 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
     codes.append(code);
   }
   // Small countries go last, so that their targets lie on top of their neighbours.
-  el.append(...[...IDS].sort((a, b) => Number(SMALL.includes(a)) - Number(SMALL.includes(b))).map((id) => places.get(id)!), lines, heads, codes, amounts);
+  el.append(...[...IDS].sort((a, b) => Number(SMALL.includes(a)) - Number(SMALL.includes(b))).map((id) => places.get(id)!), lines, codes, amounts);
   root.replaceChildren(el);
 
   /** The map is one stop for the Tab key; arrow keys move within it. */
@@ -68,7 +72,13 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
     const i = IDS.findIndex((id) => places.get(id) === e.target);
     if (i < 0) return;
     const move = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
-    if (move) places.get(IDS[(i + move + IDS.length) % IDS.length]!)!.focus();
+    if (move) {
+      const id = IDS[(i + move + IDS.length) % IDS.length]!;
+      places.get(id)!.focus({ preventScroll: true });
+      reveal(POINTS[id]!);
+    } else if (e.key === "+" || e.key === "=") zoom(STEP);
+    else if (e.key === "-") zoom(1 / STEP);
+    else if (e.key === "0") home();
     else if (e.key === "Enter" || e.key === " ") {
       pick(picked === IDS[i] ? null : IDS[i]!);
       if (picked) $("panel-title").focus({ preventScroll: true });
@@ -76,6 +86,8 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
     e.preventDefault();
   });
   el.addEventListener("click", () => pick(null));
+  // The end of a drag also counts as a click; ignore it before any country sees it.
+  el.addEventListener("click", (e) => { if (dragged) { e.stopPropagation(); dragged = false; } }, { capture: true });
   const close = () => {
     const was = picked;
     pick(null);
@@ -90,27 +102,97 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && picked) close(); });
 
-  let width = 0;
-  /** Sets the visible area. On narrow screens, a selection zooms in on it and its neighbours. */
-  function frame(linked: Iterable<string>) {
+  // ---- What is visible
+
+  const isNarrow = () => width < 720;
+  const extent = (): Extent => ({ width: WIDTH, height: HEIGHT, widest: isNarrow() ? NARROW : WIDTH });
+  const tall = () => (view.across * HEIGHT) / extent().widest;
+
+  /** Changes the visible area. `byHand` is false for the views the map chooses itself. */
+  function look(next: View, byHand = true) {
     if (!width) return;
-    const narrow = width < 720;
-    let x = 0, y = 0, across = narrow ? NARROW : WIDTH;
-    const at = [...linked].map((id) => POINTS[id]!);
-    if (narrow && at.length) {
-      const xs = at.map((p) => p[0]), ys = at.map((p) => p[1]);
-      const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
-      across = Math.min(Math.max(right - left + 90, (bottom - top + 70) * NARROW / HEIGHT, 300), NARROW);
-      const tall = across * HEIGHT / NARROW;
-      x = Math.min(Math.max((left + right - across) / 2, 0), WIDTH - across);
-      y = Math.min(Math.max((top + bottom - tall) / 2, 0), HEIGHT - tall);
-    }
-    el.setAttribute("viewBox", `${x} ${y} ${across} ${narrow ? across * HEIGHT / NARROW : HEIGHT}`);
-    // Keeps text the same size on screen however far the map is scaled.
-    unit = across / width;
+    const { widest } = extent();
+    view = clampView(next, extent());
+    const before = unit;
+    unit = view.across / width;
+    const zoomed = view.across < widest * 0.999;
+    el.setAttribute("viewBox", `${view.x} ${view.y} ${view.across} ${tall()}`);
+    // Keeps text and lines the same size on screen however far the map is scaled.
     el.style.setProperty("--unit", String(unit));
-    el.classList.toggle("small", narrow);
+    el.classList.toggle("small", unit > 1.5);
+    // By default, a finger on the map scrolls the page; once zoomed in by hand, it moves the map.
+    el.classList.toggle("movable", zoomed && byHand);
+    $("zoom-reset").hidden = !byHand || !(zoomed || view.x > 0);
+    $<HTMLButtonElement>("zoom-out").disabled = !zoomed;
+    $<HTMLButtonElement>("zoom-in").disabled = zoomView(view, STEP, middle(), extent()).across === view.across;
+    if (unit !== before) redrawSoon();
   }
+
+  /** The whole map or, on narrow screens, the selected country and its neighbours. */
+  function home() {
+    const { widest } = extent();
+    const at = isNarrow() && picked ? [...neighbours(picked)].map((id) => POINTS[id]!) : [];
+    if (!at.length) return look({ x: 0, y: 0, across: widest }, false);
+    const xs = at.map((p) => p[0]), ys = at.map((p) => p[1]);
+    const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
+    const across = Math.min(Math.max(right - left + 90, ((bottom - top + 70) * widest) / HEIGHT, 300), widest);
+    look({ x: (left + right - across) / 2, y: (top + bottom - (across * HEIGHT) / widest) / 2, across }, false);
+  }
+
+  const middle = (): XY => [view.x + view.across / 2, view.y + tall() / 2];
+  const zoom = (factor: number, at = middle()) => look(zoomView(view, factor, at, extent()));
+  /** Moves the map if a point is out of sight. */
+  function reveal([x, y]: XY) {
+    if (x > view.x && x < view.x + view.across && y > view.y && y < view.y + tall()) return;
+    look({ ...view, x: x - view.across / 2, y: y - tall() / 2 });
+  }
+
+  let waiting = false;
+  function redrawSoon() {
+    if (waiting) return;
+    waiting = true;
+    requestAnimationFrame(() => { waiting = false; draw(); });
+  }
+
+  $("zoom-in").addEventListener("click", () => zoom(STEP));
+  $("zoom-out").addEventListener("click", () => zoom(1 / STEP));
+  $("zoom-reset").addEventListener("click", () => {
+    home();
+    $("zoom-in").focus({ preventScroll: true }); // the reset button has just gone
+  });
+  el.addEventListener("wheel", (e) => {
+    const before = view.across;
+    const box = el.getBoundingClientRect();
+    const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+    // Pinching a trackpad arrives as a wheel with ctrl held, in much smaller steps.
+    const factor = Math.exp(-Math.min(Math.max(pixels, -200), 200) * (e.ctrlKey ? 0.01 : 0.0018));
+    zoom(factor, [view.x + (e.clientX - box.left) * unit, view.y + (e.clientY - box.top) * unit]);
+    // Once zoomed right out, let the wheel scroll the page as usual.
+    if (view.across !== before || e.ctrlKey) e.preventDefault();
+  }, { passive: false });
+
+  let drag: { id: number; x: number; y: number; from: View } | null = null;
+  let dragged = false;
+  el.addEventListener("pointerdown", (e) => {
+    dragged = false;
+    if (!e.isPrimary || e.button !== 0) return;
+    if (e.pointerType === "touch" && !el.classList.contains("movable")) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, from: view };
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!dragged) {
+      if (Math.hypot(dx, dy) < 5) return; // still a click
+      dragged = true;
+      el.setPointerCapture(e.pointerId);
+      el.classList.add("dragging");
+    }
+    look({ x: drag.from.x - dx * unit, y: drag.from.y - dy * unit, across: view.across });
+  });
+  const drop = () => { drag = null; el.classList.remove("dragging"); };
+  for (const end of ["pointerup", "pointercancel", "pointerleave"]) el.addEventListener(end, drop);
+
   /** A place and everywhere it is exchanging power with. */
   const neighbours = (id: string) =>
     new Set([id, ...flows.filter((f) => f.mw >= 5 && (f.from === id || f.to === id)).flatMap((f) => [f.from, f.to])]);
@@ -118,12 +200,14 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
   function draw() {
     el.classList.toggle("picked", picked !== null);
     const linked = picked ? neighbours(picked) : new Set<string>();
-    frame(linked);
     lines.replaceChildren();
-    heads.replaceChildren();
     amounts.replaceChildren();
     const small = el.classList.contains("small");
     const scale = Math.min(unit, 1.7); // keep arrows visible when the map is small
+    el.style.setProperty("--scale", String(scale));
+    places.forEach((p) => p.querySelector(".hit")?.setAttribute("r", String(Math.min(15, 14 * unit))));
+    const now = performance.now() / 1000;
+    const least = (small ? BIG_ON_PHONES : BIG) * (view.across / extent().widest); // zooming in shows more numbers
     const shown = flows.filter((f) => f.mw >= 5); // less would read 0.00 GW
     const taken: Box[] = IDS.filter((id) => linked.has(id) || (!small && !picked))
       .map((id) => ({ x: POINTS[id]![0], y: POINTS[id]![1], w: 20 * unit, h: 13 * unit }));
@@ -132,21 +216,24 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
     // Selected flows are drawn last, on top.
     for (const f of [...shown].sort((a, b) => Number(isOn(a)) - Number(isOn(b)))) {
       const a = POINTS[f.from]!, b = POINTS[f.to]!, thick = widthOf(f.mw);
-      const { line, head } = arrow(a, b, thick, 12 * scale);
-      const cls = `flow ${green(lowCarbon[f.from])}${isOn(f) ? " on" : ""}`;
-      const group = svg("g", { class: cls });
+      const { line, barbs } = arrow(a, b, thick, 12 * scale, scale);
+      const group = svg("g", { class: `flow ${green(lowCarbon[f.from])}${isOn(f) ? " on" : ""}` });
       const pulse = svg("path", { class: "pulse", d: line, "stroke-width": thick * 0.55 });
       // Bigger flows run a little faster.
-      (pulse as SVGElement).style.animationDuration = `${(3.4 - Math.min(f.mw / 2000, 1.6)).toFixed(2)}s`;
-      group.append(svg("path", { class: "halo", d: line, "stroke-width": thick + 2.5 }), svg("path", { class: "line", d: line, "stroke-width": thick }), pulse);
+      const seconds = 3.4 - Math.min(f.mw / 2000, 1.6);
+      pulse.style.animationDuration = `${seconds}s`;
+      pulse.style.animationDelay = `${-(now % seconds)}s`; // carry on from where the last drawing was
+      group.append(
+        svg("path", { class: "line", d: line, "stroke-width": thick }), pulse,
+        svg("path", { class: "barbs", d: barbs, "stroke-width": Math.min(1.6 * scale + thick * 0.2, 3.2 * scale) }),
+      );
       lines.append(group);
-      heads.append(svg("path", { class: cls, d: head }));
       if (!picked || isOn(f)) taken.push({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, w: thick + 8, h: thick + 8 });
     }
     // Biggest first, so that they get the best positions.
     for (const f of shown) {
       const on = isOn(f);
-      if (picked ? !on : f.mw < (small ? BIG_ON_PHONES : BIG)) continue;
+      if (picked ? !on : f.mw < least) continue;
       const words = picked ? gw(f.mw) : (f.mw / 1000).toFixed(1);
       const size = (picked ? (small ? 13 : 15) : small ? 11 : 13) * unit;
       const w = words.length * size * 0.58 + 9 * unit, h = size * 1.45;
@@ -175,6 +262,7 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
   function pick(id: string | null) {
     const changed = id !== picked;
     picked = id;
+    if (changed && isNarrow()) home();
     draw();
     panel.hidden = !id;
     // On phones the panel covers the bottom of the screen, so bring the map above it.
@@ -214,13 +302,14 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
   new ResizeObserver(() => {
     if (!root.clientWidth || root.clientWidth === width) return;
     width = root.clientWidth;
+    home();
     draw(); // numbers are placed according to the size of the map
   }).observe(root);
   draw();
 
   return {
-    /** Closes the panel, for when the map is left. */
-    reset: () => pick(null),
+    /** Closes the panel and zooms out, for when the map is left. */
+    reset() { pick(null); home(); },
     async refresh() {
       try {
         const { data, saved } = await get<Flows>("/api/flows");

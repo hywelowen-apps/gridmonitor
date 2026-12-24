@@ -87,7 +87,14 @@
           <p><b>Countries</b> <span><i class="b-out2"></i><i class="b-out1"></i>net exporter</span> <span><i class="b-in2"></i><i class="b-in1"></i>net importer</span>
             <span><i class="b-even"></i>within 0.5 GW</span> <span><i class="b-part"></i>not all borders known</span></p>
         </div>
-        <div id="map"></div>
+        <div id="map-area">
+          <div id="map"></div>
+          <div id="map-zoom" role="group" aria-label="Map zoom">
+            <button type="button" id="zoom-reset" hidden>Reset</button>
+            <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+            <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+          </div>
+        </div>
         <aside id="map-panel" aria-labelledby="panel-title" hidden>
           <button type="button" id="panel-close" aria-label="Close">✕</button>
           <h3 id="panel-title" tabindex="-1"></h3>

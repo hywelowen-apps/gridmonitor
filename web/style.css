@@ -113,20 +113,28 @@ button[aria-pressed="true"] { color: var(--ink); font-weight: 600; background: v
 .b-in2 { --fill: color-mix(in srgb, var(--in) 38%, var(--surface)); }
 .b-part { --fill: color-mix(in srgb, var(--axis) 45%, var(--surface)); }
 #map { scroll-margin-top: calc(8px + env(safe-area-inset-top)); }
-#map svg { display: block; width: 100%; border-radius: 6px; }
+#map svg { display: block; width: 100%; border-radius: 6px; cursor: grab; user-select: none; -webkit-user-select: none; }
+#map .movable { touch-action: none; }
+#map .dragging, #map .dragging .place { cursor: grabbing; }
+#map-area { position: relative; }
+#map-zoom { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 6px; }
+#map-zoom button { min-width: 38px; min-height: 38px; padding: 0 10px; background: var(--surface); border-color: var(--axis); color: var(--ink); font-weight: 600; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); }
+#map-zoom button:not(#zoom-reset) { font-size: 20px; line-height: 1; }
+#map-zoom button:hover { background: var(--grid); }
+#map-zoom button:disabled { color: var(--axis); cursor: default; background: var(--surface); }
 #map .rest { fill: color-mix(in srgb, var(--grid) 55%, var(--surface)); }
 #map .place { fill: var(--fill); stroke: var(--surface); stroke-width: 1; cursor: pointer; outline: none; }
+#map .place path { vector-effect: non-scaling-stroke; }
 #map .place .hit { fill: transparent; stroke: none; }
 #map .place:hover { filter: brightness(0.94); }
-#map .place.on, #map .place:focus-visible { stroke: var(--ink); stroke-width: 2.5; }
+#map .place.on, #map .place:focus-visible { stroke: var(--ink); stroke-width: 2; }
 #map .flow { fill: none; pointer-events: none; }
 #map .flow path { stroke-linecap: butt; }
-#map .halo { stroke: var(--surface); }
 #map .line { stroke: var(--green); }
+#map .barbs { stroke: var(--green); stroke-linejoin: round; }
 /* Pale dashes drifting along each line; the offset covers exactly one dash and gap. */
-#map .pulse { stroke: var(--pulse); stroke-dasharray: 5 23; opacity: 0.5; animation: drift 3s linear infinite; }
-@keyframes drift { from { stroke-dashoffset: 28; } to { stroke-dashoffset: 0; } }
-#map path.flow { fill: var(--green); stroke: var(--surface); stroke-width: 1.5; paint-order: stroke; }
+#map .pulse { stroke: var(--pulse); stroke-dasharray: calc(5px * var(--scale)) calc(23px * var(--scale)); opacity: 0.5; animation: drift 3s linear infinite; }
+@keyframes drift { from { stroke-dashoffset: calc(28px * var(--scale)); } to { stroke-dashoffset: 0; } }
 #map .picked .flow:not(.on) { opacity: 0.12; }
 #map .picked .flow:not(.on) .pulse { display: none; }
 @media (prefers-reduced-motion: reduce) { #map .pulse { display: none; } }
@@ -137,7 +145,7 @@ button[aria-pressed="true"] { color: var(--ink); font-weight: 600; background: v
 #map .amount rect { fill: var(--surface); stroke: var(--green); }
 #map .amount text { font-size: inherit; font-weight: 700; stroke: none; font-variant-numeric: tabular-nums; }
 #map-note { margin: 10px 0; color: var(--ink-2); font-size: 13px; }
-#map-panel { position: absolute; top: 16px; right: 16px; width: 300px; max-height: calc(100% - 32px); overflow: auto; background: var(--surface); border: 1px solid var(--axis); border-radius: 10px; padding: 14px 16px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); }
+#map-panel { position: absolute; top: 16px; right: 16px; width: 300px; max-height: calc(100% - 166px); overflow: auto; background: var(--surface); border: 1px solid var(--axis); border-radius: 10px; padding: 14px 16px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); }
 #map-panel[hidden] { display: none; }
 #map-panel h3 { font-size: 18px; margin: 0; padding-right: 36px; outline: none; }
 #map-panel h4 { font-size: 14px; margin: 12px 0 8px; }

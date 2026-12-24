@@ -42,21 +42,44 @@ export function niceTicks(min: number, max: number, count = 5): number[] {
 
 export type XY = [x: number, y: number];
 
-/** A line from one point towards another, `inset` short of each, with an arrowhead at its middle. */
-export function arrow(from: XY, to: XY, width: number, inset: number): { line: string; head: string } {
+/**
+ * A line from one point towards another, `inset` short of each, and the angled strokes that show its
+ * direction: they meet inside the line at its middle, so only the parts beyond its edges stand out.
+ */
+export function arrow(from: XY, to: XY, width: number, inset: number, scale = 1): { line: string; barbs: string } {
   const [x0, y0] = from;
   const length = Math.hypot(to[0] - x0, to[1] - y0) || 1;
   const ux = (to[0] - x0) / length, uy = (to[1] - y0) / length;
   const gap = Math.min(inset, length * 0.22);
-  const wing = width / 2 + 4;
-  const reach = Math.min(wing * 0.95, length * 0.25); // half the head's length
+  const wing = width / 2 + 5 * scale;
+  const reach = Math.min(wing * 0.55, length * 0.25); // half the depth of the angle
   // Along the arrow, then to its right.
-  const at = (a: number, b: number) => `${(x0 + ux * a - uy * b).toFixed(1)} ${(y0 + uy * a + ux * b).toFixed(1)}`;
+  const at = (a: number, b: number) => `${(x0 + ux * a - uy * b).toFixed(2)} ${(y0 + uy * a + ux * b).toFixed(2)}`;
   const mid = length / 2;
   return {
     line: `M${at(gap, 0)}L${at(length - gap, 0)}`,
-    head: `M${[at(mid - reach, -wing), at(mid + reach, 0), at(mid - reach, wing)].join("L")}Z`,
+    barbs: `M${[at(mid - reach, -wing), at(mid + reach, 0), at(mid - reach, wing)].join("L")}`,
   };
+}
+
+/** The visible part of the map: its top left corner and width, in map units. */
+export interface View { x: number; y: number; across: number }
+/** `widest` is the width when zoomed right out, which also sets the shape of the visible area. */
+export interface Extent { width: number; height: number; widest: number }
+const MAX_ZOOM = 8;
+
+/** Keeps a view inside the map. */
+export function clampView({ x, y, across }: View, { width, height, widest }: Extent): View {
+  const w = Math.min(Math.max(across, widest / MAX_ZOOM), widest);
+  const h = (w * height) / widest;
+  return { x: Math.min(Math.max(x, 0), width - w), y: Math.min(Math.max(y, 0), height - h), across: w };
+}
+
+/** Magnifies by `factor`, keeping the map point `at` where it is on screen. */
+export function zoomView(v: View, factor: number, at: XY, extent: Extent): View {
+  const { across } = clampView({ ...v, across: v.across / factor }, extent);
+  const k = across / v.across;
+  return clampView({ x: at[0] - (at[0] - v.x) * k, y: at[1] - (at[1] - v.y) * k, across }, extent);
 }
 
 /** A box given by its centre and size. */

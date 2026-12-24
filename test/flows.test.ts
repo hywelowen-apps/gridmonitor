@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mergeFlows, netFlows, placeOf, PLACES } from "../src/flows.ts";
-import { arrow, type Box, placeLabel } from "../web/geometry.ts";
+import { arrow, type Box, clampView, placeLabel, zoomView } from "../web/geometry.ts";
 import { POINTS, SHAPES } from "../web/map-data.ts";
 
 test("every name used by the sources is a place on the map", () => {
@@ -35,12 +35,23 @@ test("Great Britain's links are added up by neighbour", () => {
   assert.deepEqual([...netFlows(flows)].sort(), [["fr", -1200], ["gb", 300], ["no", 900]]);
 });
 
-test("arrowheads sit half-way along and point towards the importer", () => {
-  const { line, head } = arrow([0, 0], [100, 0], 4, 10);
-  assert.equal(line, "M10.0 0.0L90.0 0.0");
-  const xs = [...head.matchAll(/[ML](-?[\d.]+) /g)].map((m) => Number(m[1]));
-  assert.equal((Math.max(...xs) + Math.min(...xs)) / 2, 50);
-  assert.equal(xs.filter((x) => x === Math.max(...xs)).length, 1); // the tip
+test("angled strokes sit half-way along and point towards the importer", () => {
+  const { line, barbs } = arrow([0, 0], [100, 0], 4, 10);
+  assert.equal(line, "M10.00 0.00L90.00 0.00");
+  const [back, tip, back2] = [...barbs.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+  assert.equal((back![0] + tip![0]) / 2, 50);
+  assert.ok(tip![0] > back![0] && tip![1] === 0);
+  assert.equal(back![1], -back2![1]);
+});
+
+test("zooming keeps the point under the mouse still, and stays inside the map", () => {
+  const extent = { width: 1200, height: 800, widest: 1200 };
+  const all = { x: 0, y: 0, across: 1200 };
+  const near = zoomView(all, 2, [300, 200], extent);
+  assert.deepEqual(near, { x: 150, y: 100, across: 600 }); // still a quarter of the way in
+  assert.deepEqual(zoomView(near, 0.5, [300, 200], extent), all);
+  assert.equal(zoomView(all, 1000, [0, 0], extent).across, 150);
+  assert.deepEqual(clampView({ x: 5000, y: -50, across: 600 }, extent), { x: 600, y: 0, across: 600 });
 });
 
 test("numbers avoid each other, and give up only if allowed to", () => {
