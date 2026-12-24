@@ -13,7 +13,8 @@ const LINKS: Record<string, string> = {
   INTIRL: "Northern Ireland (Moyle)", INTEW: "Ireland (East–West)", INTGRNL: "Ireland (Greenlink)",
 };
 
-/** The page address holds what is shown, for example #fr/week. */
+/** The page address holds what is shown: a country such as #fr/week, or #europe for the map. */
+const onEurope = () => location.hash === "#europe";
 function fromHash(): { country: Country; range: Range } {
   const parts = location.hash.slice(1).split("/");
   const range = parts.find((p): p is Range => p === "day" || p === "week" || p === "year") ?? "day";
@@ -30,8 +31,18 @@ async function get<T>(path: string): Promise<{ data: T; saved: boolean }> {
   return { data: (await res.json()) as T, saved: res.headers.has("X-Saved-Copy") };
 }
 
+/** Shows either the country or the map. */
+function showView() {
+  const europe = onEurope();
+  document.title = `${europe ? "Power flows" : country.name} – European Electricity Grid Monitor`;
+  $("europe-view").hidden = !europe;
+  $("country-view").hidden = europe;
+  for (const el of document.querySelectorAll<HTMLElement>("[data-view]")) el.hidden = (el.dataset.view === "europe") !== europe;
+  $("to-country").textContent = `← ${country.name}`;
+  $<HTMLAnchorElement>("to-country").href = `#${country.code}/${range}`;
+}
+
 function showCountry() {
-  document.title = `${country.name} – European Electricity Grid Monitor`;
   $("now").hidden = $("history").hidden = true; // never leave one country's figures under another's name
   $("updated").textContent = "Loading…";
   $("updated").classList.remove("stale");
@@ -167,7 +178,10 @@ function loadLive() {
   get<Live>(`/api/live?country=${wanted.code}`).then(current(showLive)).catch(current(fail));
 }
 const refresh = () => {
-  void map.refresh();
+  if (onEurope()) {
+    void map.refresh();
+    return;
+  }
   loadLive();
   void loadHistory();
 };
@@ -178,21 +192,30 @@ $("country").addEventListener("change", () => goTo($<HTMLSelectElement>("country
 for (const b of document.querySelectorAll<HTMLButtonElement>("[data-range]")) {
   b.addEventListener("click", () => goTo(country.code, b.dataset.range as Range));
 }
+let wasEurope = onEurope();
+let loaded = !wasEurope;
 addEventListener("hashchange", () => {
-  const before = country;
-  ({ country, range } = fromHash());
-  if (country !== before) {
-    showCountry();
-    loadLive();
+  const europe = onEurope(), switched = europe !== wasEurope, before = country;
+  wasEurope = europe;
+  if (!europe) ({ country, range } = fromHash());
+  showView();
+  if (switched) {
+    if (!europe) map.reset();
+    scrollTo(0, 0);
+    (europe ? $("map-title") : $("country")).focus({ preventScroll: true });
   }
+  if (europe) {
+    void map.refresh();
+    return;
+  }
+  if (country !== before || !loaded) showCountry();
+  if (country !== before || switched) loadLive();
+  loaded = true;
   void loadHistory();
 });
-const map = startMap(get, (code) => {
-  goTo(code, range);
-  $("country-bar").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  $("country").focus({ preventScroll: true });
-});
+const map = startMap(get, (code) => goTo(code, range));
 startTheme();
+showView();
 showCountry();
 $("copyright-year").textContent = String(new Date().getFullYear());
 

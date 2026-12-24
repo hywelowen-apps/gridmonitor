@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mergeFlows, netFlows, placeOf, PLACES } from "../src/flows.ts";
-import { arrow } from "../web/geometry.ts";
+import { arrow, type Box, placeLabel } from "../web/geometry.ts";
 import { POINTS, SHAPES } from "../web/map-data.ts";
 
 test("every name used by the sources is a place on the map", () => {
@@ -35,9 +35,19 @@ test("Great Britain's links are added up by neighbour", () => {
   assert.deepEqual([...netFlows(flows)].sort(), [["fr", -1200], ["gb", 300], ["no", 900]]);
 });
 
-test("arrows point the right way and stay between their ends", () => {
-  const xs = [...arrow([0, 0], [100, 0], 4, 10)!.matchAll(/[ML](-?[\d.]+) /g)].map((m) => Number(m[1]));
-  assert.equal(Math.max(...xs), 90);
-  assert.equal(Math.min(...xs), 10);
-  assert.equal(xs.filter((x) => x === 90).length, 1); // the tip
+test("arrowheads sit half-way along and point towards the importer", () => {
+  const { line, head } = arrow([0, 0], [100, 0], 4, 10);
+  assert.equal(line, "M10.0 0.0L90.0 0.0");
+  const xs = [...head.matchAll(/[ML](-?[\d.]+) /g)].map((m) => Number(m[1]));
+  assert.equal((Math.max(...xs) + Math.min(...xs)) / 2, 50);
+  assert.equal(xs.filter((x) => x === Math.max(...xs)).length, 1); // the tip
+});
+
+test("numbers avoid each other, and give up only if allowed to", () => {
+  const place = (taken: Box[], must: boolean) => placeLabel([0, 0], [100, 0], 20, 10, 4, [0.7, 0.3], taken, must);
+  assert.deepEqual(place([], false), { x: 70, y: 0, w: 20, h: 10 });
+  assert.equal(place([{ x: 70, y: 0, w: 20, h: 10 }], false)!.x, 30);
+  const everywhere = [{ x: 50, y: 0, w: 500, h: 500 }];
+  assert.equal(place(everywhere, false), null);
+  assert.ok(place(everywhere, true));
 });

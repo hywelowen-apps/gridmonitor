@@ -1,7 +1,7 @@
 import { type Country, EUROPE, findCountry, GB } from "./countries.ts";
 import { type EuRow, fetchEuPrice, fetchFlows, fetchPower, hasPrice } from "./europe.ts";
 import { type Flows, mergeFlows, type Report } from "./flows.ts";
-import { DAY, HALF_HOUR, type History, type Live, type Point, type Range } from "./model.ts";
+import { DAY, HALF_HOUR, type History, type Live, mixOf, type Point, type Range } from "./model.ts";
 import {
   fetchCarbon, fetchFrequency, fetchFuel, fetchNeso, fetchPrice, fetchSolar, NESO_RECENT, type HalfHourRow,
 } from "./sources.ts";
@@ -102,6 +102,9 @@ SELECT l.ts, l.wind, l.gas, l.hydro, l.biomass, l.nuclear, l.imports, l.coal, l.
        h.embedded_wind, h.solar_pv, h.solar_neso, h.price, h.carbon
 FROM live l LEFT JOIN hh h ON h.ts = l.ts / ${HALF_HOUR} * ${HALF_HOUR}`;
 
+/** The last two hours, so that late estimates can be carried forward to the newest reading. */
+const RECENT = `${JOINED} WHERE l.ts >= (SELECT MAX(ts) FROM live) - 7200 ORDER BY l.ts`;
+
 async function history(db: D1Database, range: Range, now: number): Promise<History> {
   if (range === "day") {
     const { results } = await db.prepare(`${JOINED} WHERE l.ts >= ?1 ORDER BY l.ts`).bind(now - DAY).all<StoredRow>();
@@ -125,7 +128,7 @@ async function live(db: D1Database, now: number): Promise<Live> {
   const latest = (column: "price" | "carbon") =>
     db.prepare(`SELECT ts, ${column} AS value FROM hh WHERE ts > ?1 AND ${column} IS NOT NULL ORDER BY ts DESC LIMIT 1`).bind(now - DAY);
   const [recent, newest, price, carbon] = await db.batch([
-    db.prepare(`${JOINED} WHERE l.ts >= (SELECT MAX(ts) FROM live) - 7200 ORDER BY l.ts`),
+    db.prepare(RECENT),
     db.prepare("SELECT links, (SELECT frequency FROM live WHERE frequency IS NOT NULL ORDER BY ts DESC LIMIT 1) AS frequency FROM live ORDER BY ts DESC LIMIT 1"),
     latest("price"),
     latest("carbon"),
@@ -181,12 +184,28 @@ async function euLive(db: D1Database, country: string, now: number): Promise<Liv
 
 /** Every border's latest flow. A country silent for a day is left out rather than shown as current. */
 async function flows(db: D1Database, now: number): Promise<Flows> {
-  const [eu, gb] = await db.batch([
+  const [eu, gb, euMix, gbMix] = await db.batch([
     db.prepare("SELECT country AS code, links, links_at AS at FROM eu_status WHERE links_at > ?1").bind(now - DAY),
     db.prepare("SELECT 'gb' AS code, links, ts AS at FROM live WHERE links IS NOT NULL AND ts > ?1 ORDER BY ts DESC LIMIT 1").bind(now - DAY),
+    // Looks up each country's newest row by key; a GROUP BY would read the whole table.
+    db.prepare(`SELECT eu.* FROM eu_status s JOIN eu ON eu.country = s.country
+                AND eu.ts = (SELECT ts FROM eu WHERE country = s.country AND other IS NOT NULL ORDER BY ts DESC LIMIT 1)
+                WHERE eu.ts > ?1`).bind(now - DAY),
+    db.prepare(RECENT),
   ]);
+  const lowCarbon: Record<string, number> = {};
+  const addMix = (code: string, p: Point | undefined) => {
+    const mix = p && p.ts > now - DAY ? mixOf(p) : null;
+    if (mix?.generation) lowCarbon[code] = Math.round((mix.lowCarbon / mix.generation) * 1000) / 1000;
+  };
+  for (const r of (euMix?.results ?? []) as (EuStoredRow & { country: string })[]) addMix(r.country, toEuPoints([r])[0]);
+  addMix(GB.code, toPoints((gbMix?.results ?? []) as StoredRow[]).at(-1));
   const rows = [...(eu?.results ?? []), ...(gb?.results ?? [])] as { code: string; links: string; at: number }[];
-  return { flows: mergeFlows(rows.map((r): Report => ({ ...r, links: JSON.parse(r.links) }))), reported: rows.map((r) => r.code) };
+  return {
+    flows: mergeFlows(rows.map((r): Report => ({ ...r, links: JSON.parse(r.links) }))),
+    reported: rows.map((r) => r.code),
+    lowCarbon,
+  };
 }
 
 const isRange = (v: string | null): v is Range => v === "day" || v === "week" || v === "year";

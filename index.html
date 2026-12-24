@@ -25,35 +25,11 @@
     <button type="button" id="theme"></button>
   </header>
   <main>
-    <section aria-labelledby="map-title">
-      <h2 id="map-title">Flows between countries</h2>
-      <div class="card" id="map-card">
-        <div id="map-key">
-          <span><i class="b-out2"></i><i class="b-out1"></i>Net exporter</span>
-          <span><i class="b-even"></i>Within 0.5 GW</span>
-          <span><i class="b-in1"></i><i class="b-in2"></i>Net importer</span>
-          <span><i class="b-part"></i>Not all borders known</span>
-          <span>Darker shades: over 3 GW. Wider arrows carry more.</span>
-        </div>
-        <div id="map"></div>
-        <aside id="map-panel" aria-labelledby="panel-title" hidden>
-          <button type="button" id="panel-close" aria-label="Close">✕</button>
-          <h3 id="panel-title" tabindex="-1"></h3>
-          <p id="panel-net"></p>
-          <div id="panel-mix">
-            <h4>Energy mix <small id="panel-at"></small></h4>
-            <div class="pie" id="panel-pie"></div><table id="panel-table"></table>
-          </div>
-          <p id="panel-note"></p>
-          <button type="button" id="panel-more"></button>
-        </aside>
-        <p id="map-note" role="status">Loading…</p>
-        <details><summary>View flows as table</summary><div class="scroll"><table id="flow-table"></table></div></details>
-      </div>
-    </section>
-    <div id="country-bar">
+    <div id="country-view">
+    <div class="bar">
       <select id="country" aria-label="Country"></select>
       <p id="updated" role="status">Loading…</p>
+      <a class="button" id="to-europe" href="#europe">Power flows across Europe →</a>
     </div>
     <section id="now" aria-labelledby="now-title" hidden>
       <h2 id="now-title">Now</h2>
@@ -97,10 +73,41 @@
         <details class="card"><summary>View as table</summary><div class="scroll"><table id="data"></table></div></details>
       </div>
     </section>
+    </div>
+    <section id="europe-view" aria-labelledby="map-title" hidden>
+      <div class="bar">
+        <h2 id="map-title" tabindex="-1">Power flows across Europe</h2>
+        <a class="button" id="to-country" href="#gb/day"></a>
+      </div>
+      <div class="card" id="map-card">
+        <div id="map-key">
+          <p><b>Arrows</b> show how much of the exporting country’s generation is low-carbon:
+            <span><i class="g0"></i>under 50%</span> <span><i class="g1"></i>50–70%</span> <span><i class="g2"></i>70–90%</span>
+            <span><i class="g3"></i>over 90%</span> <span><i class="gx"></i>not known</span></p>
+          <p><b>Countries</b> <span><i class="b-out2"></i><i class="b-out1"></i>net exporter</span> <span><i class="b-in2"></i><i class="b-in1"></i>net importer</span>
+            <span><i class="b-even"></i>within 0.5 GW</span> <span><i class="b-part"></i>not all borders known</span></p>
+        </div>
+        <div id="map"></div>
+        <aside id="map-panel" aria-labelledby="panel-title" hidden>
+          <button type="button" id="panel-close" aria-label="Close">✕</button>
+          <h3 id="panel-title" tabindex="-1"></h3>
+          <p id="panel-net"></p>
+          <div id="panel-mix">
+            <h4>Energy mix <small id="panel-at"></small></h4>
+            <div class="pie" id="panel-pie"></div><table id="panel-table"></table>
+          </div>
+          <p id="panel-note"></p>
+          <button type="button" id="panel-more"></button>
+        </aside>
+        <p id="map-note" role="status">Loading…</p>
+        <details><summary>View flows as table</summary><div class="scroll"><table id="flow-table"></table></div></details>
+      </div>
+    </section>
   </main>
   <footer>
-    <p>The map uses the latest measured flow on each border, usually one to seven hours old, or minutes old for Great Britain’s links. A country’s net figure adds those up, so it can differ slightly from the figures further down.</p>
+    <p data-view="europe">The map uses the latest measured flow on each border, usually one to seven hours old, or minutes old for Great Britain’s links. A country’s net figure adds those up, so it can differ slightly from the figures on its own page. Arrow colours describe what the exporting country is generating itself, not power that passes through it from elsewhere.</p>
     <p>Low-carbon means renewables (wind, solar, hydro and biomass, including geothermal) and nuclear. “Other” is waste and anything the source does not break down. The mix covers electricity generated in the country, so it leaves out imports and storage.</p>
+    <div data-view="country">
     <div data-for="gb">
       <p>Great Britain only; Northern Ireland is part of the all-island Irish grid. Solar and small wind farms are not metered centrally, so their output is estimated. Times are UK local time; yearly figures are daily averages.</p>
       <p>Contains BMRS data © Elexon Limited copyright and database right <span id="copyright-year">2026</span>. Supported by <a href="https://www.neso.energy/data-portal">National Energy SO Open Data</a>. Solar estimates from <a href="https://www.solar.sheffield.ac.uk/pvlive/">Sheffield Solar PV_Live</a>. Carbon intensity from the <a href="https://carbonintensity.org.uk/">Carbon Intensity API</a>.</p>
@@ -109,7 +116,8 @@
       <p>Figures are published a few hours late, and some countries’ are incomplete. Carbon intensity is estimated from the generation mix, using the same factors as Great Britain’s, and leaves out imports. Times are local to the country; yearly figures are daily averages.</p>
       <p>Generation from <a href="https://www.energy-charts.info/">Energy-Charts / Fraunhofer ISE</a>. <span id="price-credit"></span></p>
     </div>
-    <p>Flows between European countries from <a href="https://www.energy-charts.info/">Energy-Charts / Fraunhofer ISE</a>, and for Great Britain from Elexon (contains BMRS data © Elexon Limited copyright and database right). Map outlines from Natural Earth via Visionscarto.</p>
+    </div>
+    <p data-view="europe">Flows between European countries from <a href="https://www.energy-charts.info/">Energy-Charts / Fraunhofer ISE</a>, and for Great Britain from Elexon (contains BMRS data © Elexon Limited copyright and database right). Map outlines from Natural Earth via Visionscarto.</p>
   </footer>
   <script type="module" src="/web/main.ts"></script>
 </body>

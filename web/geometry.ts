@@ -40,18 +40,48 @@ export function niceTicks(min: number, max: number, count = 5): number[] {
   return ticks;
 }
 
-/** Outline of an arrow between two points, stopping `inset` short of each. Null if there is no room. */
-export function arrow([x0, y0]: [number, number], [x1, y1]: [number, number], width: number, inset: number): string | null {
-  const length = Math.hypot(x1 - x0, y1 - y0);
-  const ux = (x1 - x0) / length, uy = (y1 - y0) / length;
+export type XY = [x: number, y: number];
+
+/** A line from one point towards another, `inset` short of each, with an arrowhead at its middle. */
+export function arrow(from: XY, to: XY, width: number, inset: number): { line: string; head: string } {
+  const [x0, y0] = from;
+  const length = Math.hypot(to[0] - x0, to[1] - y0) || 1;
+  const ux = (to[0] - x0) / length, uy = (to[1] - y0) / length;
   const gap = Math.min(inset, length * 0.22);
-  const half = width / 2, wing = half + 3.5;
-  const head = Math.min(wing * 1.7, (length - 2 * gap) * 0.6);
-  if (!(head > 0)) return null;
+  const wing = width / 2 + 4;
+  const reach = Math.min(wing * 0.95, length * 0.25); // half the head's length
   // Along the arrow, then to its right.
   const at = (a: number, b: number) => `${(x0 + ux * a - uy * b).toFixed(1)} ${(y0 + uy * a + ux * b).toFixed(1)}`;
-  const tip = length - gap, neck = tip - head;
-  return `M${[at(gap, -half), at(neck, -half), at(neck, -wing), at(tip, 0), at(neck, wing), at(neck, half), at(gap, half)].join("L")}Z`;
+  const mid = length / 2;
+  return {
+    line: `M${at(gap, 0)}L${at(length - gap, 0)}`,
+    head: `M${[at(mid - reach, -wing), at(mid + reach, 0), at(mid - reach, wing)].join("L")}Z`,
+  };
+}
+
+/** A box given by its centre and size. */
+export interface Box { x: number; y: number; w: number; h: number }
+const overlaps = (a: Box, b: Box) => Math.abs(a.x - b.x) * 2 < a.w + b.w && Math.abs(a.y - b.y) * 2 < a.h + b.h;
+
+/**
+ * Finds a clear spot for a label of size w by h on or beside a line, trying each position along it
+ * in turn. If everything is taken, returns the least crowded spot when `must`, otherwise null.
+ */
+export function placeLabel(from: XY, to: XY, w: number, h: number, thickness: number, along: number[], taken: Box[], must: boolean): Box | null {
+  const dx = to[0] - from[0], dy = to[1] - from[1];
+  const length = Math.hypot(dx, dy) || 1;
+  const nx = -dy / length, ny = dx / length;
+  const aside = (Math.abs(nx) * w + Math.abs(ny) * h) / 2 + thickness / 2;
+  let best: Box | null = null, fewest = Infinity;
+  for (const side of [0, aside, -aside, aside * 1.6, -aside * 1.6]) {
+    for (const t of along) {
+      const box = { x: from[0] + dx * t + nx * side, y: from[1] + dy * t + ny * side, w, h };
+      const hits = taken.filter((b) => overlaps(box, b)).length;
+      if (!hits) return box;
+      if (hits < fewest) { best = box; fewest = hits; }
+    }
+  }
+  return must ? best : null;
 }
 
 /** Path for a slice of a ring. Angles are fractions of a turn, clockwise from the top. */

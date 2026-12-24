@@ -2,10 +2,10 @@ import { findCountry } from "../src/countries.ts";
 import { type Flow, type Flows, netFlows, PLACES } from "../src/flows.ts";
 import type { Live } from "../src/model.ts";
 import { formatTime, svg } from "./chart.ts";
-import { arrow } from "./geometry.ts";
+import { arrow, type Box, placeLabel } from "./geometry.ts";
 import { HEIGHT, POINTS, REST, SHAPES, WIDTH } from "./map-data.ts";
 import { drawMix } from "./mix.ts";
-import { $, fillTable, gw } from "./ui.ts";
+import { $, fillTable, gw, percent } from "./ui.ts";
 
 /** Too small to tap reliably, so they get a larger invisible target. */
 const SMALL = ["lu", "me", "mk", "mt", "ni", "si"];
@@ -19,18 +19,27 @@ const shade = (net: number | undefined) =>
   net === undefined ? "b-part"
     : Math.abs(net) < 500 ? "b-even" : `b-${net < 0 ? "out" : "in"}${Math.abs(net) > 3000 ? 2 : 1}`;
 const inWords = (net: number) => `${net < 0 ? "Net exports" : "Net imports"} ${gw(Math.abs(net))} GW`;
+/** Class for the arrow colour: how low-carbon the exporter's own generation is. */
+const green = (share: number | undefined) =>
+  share === undefined ? "gx" : share < 0.5 ? "g0" : share < 0.7 ? "g1" : share < 0.9 ? "g2" : "g3";
+/** Without a selection, only flows this big show their number (MW). */
+const BIG = 700, BIG_ON_PHONES = 1500;
+/** These always show it, even if it has to overlap something. */
+const BIGGEST = 2000;
 const ukTime = (ts: number) => formatTime(ts, 300, "Europe/London");
 
 export function startMap(get: Get, openCountry: (code: string) => void) {
   const root = $("map"), panel = $("map-panel");
   const el = svg("svg", { role: "group", "aria-label": "Map of electricity flows. Use the arrow keys to move between countries and Enter to select one." });
-  const arrows = svg("g", {}), codes = svg("g", {}), amounts = svg("g", {});
+  const lines = svg("g", {}), heads = svg("g", {}), codes = svg("g", {}), amounts = svg("g", {});
   el.append(svg("path", { class: "rest", d: REST }));
 
   let flows: Flow[] = [];
   /** Only for countries whose own report is in: any other total could be missing a border. */
   let net = new Map<string, number>();
+  let lowCarbon: Record<string, number> = {};
   let picked: string | null = null;
+  let unit = 1; // map units per screen pixel
   let request = 0;
 
   const places = new Map<string, SVGElement>();
@@ -49,7 +58,7 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
     codes.append(code);
   }
   // Small countries go last, so that their targets lie on top of their neighbours.
-  el.append(...[...IDS].sort((a, b) => Number(SMALL.includes(a)) - Number(SMALL.includes(b))).map((id) => places.get(id)!), arrows, codes, amounts);
+  el.append(...[...IDS].sort((a, b) => Number(SMALL.includes(a)) - Number(SMALL.includes(b))).map((id) => places.get(id)!), lines, heads, codes, amounts);
   root.replaceChildren(el);
 
   /** The map is one stop for the Tab key; arrow keys move within it. */
@@ -83,7 +92,7 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
 
   let width = 0;
   /** Sets the visible area. On narrow screens, a selection zooms in on it and its neighbours. */
-  function frame(linked: Iterable<string> = picked ? neighbours(picked) : []) {
+  function frame(linked: Iterable<string>) {
     if (!width) return;
     const narrow = width < 720;
     let x = 0, y = 0, across = narrow ? NARROW : WIDTH;
@@ -98,7 +107,8 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
     }
     el.setAttribute("viewBox", `${x} ${y} ${across} ${narrow ? across * HEIGHT / NARROW : HEIGHT}`);
     // Keeps text the same size on screen however far the map is scaled.
-    el.style.setProperty("--unit", String(across / width));
+    unit = across / width;
+    el.style.setProperty("--unit", String(unit));
     el.classList.toggle("small", narrow);
   }
   /** A place and everywhere it is exchanging power with. */
@@ -109,22 +119,47 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
     el.classList.toggle("picked", picked !== null);
     const linked = picked ? neighbours(picked) : new Set<string>();
     frame(linked);
-    arrows.replaceChildren();
+    lines.replaceChildren();
+    heads.replaceChildren();
     amounts.replaceChildren();
-    for (const { from, to, mw } of flows) {
-      if (mw < 5) continue; // would show as 0.00 GW
-      const on = from === picked || to === picked;
-      const a = POINTS[from]!, b = POINTS[to]!;
-      const d = arrow(a, b, Math.min(1.5 + mw / 400, 12), 13);
-      if (!d) continue;
-      const shape = svg("path", { d, class: on ? "arrow on" : "arrow" });
-      if (!on) { arrows.prepend(shape); continue; }
-      arrows.append(shape);
-      // Nearer the neighbour, where the arrows have spread apart.
-      const along = from === picked ? 0.64 : 0.36;
-      const amount = svg("text", { class: "amount", x: a[0] + (b[0] - a[0]) * along, y: a[1] + (b[1] - a[1]) * along });
-      amount.textContent = gw(mw);
-      amounts.append(amount);
+    const small = el.classList.contains("small");
+    const scale = Math.min(unit, 1.7); // keep arrows visible when the map is small
+    const shown = flows.filter((f) => f.mw >= 5); // less would read 0.00 GW
+    const taken: Box[] = IDS.filter((id) => linked.has(id) || (!small && !picked))
+      .map((id) => ({ x: POINTS[id]![0], y: POINTS[id]![1], w: 20 * unit, h: 13 * unit }));
+    const isOn = (f: Flow) => f.from === picked || f.to === picked;
+    const widthOf = (mw: number) => Math.min(1.5 + mw / 450, 9) * scale;
+    // Selected flows are drawn last, on top.
+    for (const f of [...shown].sort((a, b) => Number(isOn(a)) - Number(isOn(b)))) {
+      const a = POINTS[f.from]!, b = POINTS[f.to]!, thick = widthOf(f.mw);
+      const { line, head } = arrow(a, b, thick, 12 * scale);
+      const cls = `flow ${green(lowCarbon[f.from])}${isOn(f) ? " on" : ""}`;
+      const group = svg("g", { class: cls });
+      const pulse = svg("path", { class: "pulse", d: line, "stroke-width": thick * 0.55 });
+      // Bigger flows run a little faster.
+      (pulse as SVGElement).style.animationDuration = `${(3.4 - Math.min(f.mw / 2000, 1.6)).toFixed(2)}s`;
+      group.append(svg("path", { class: "halo", d: line, "stroke-width": thick + 2.5 }), svg("path", { class: "line", d: line, "stroke-width": thick }), pulse);
+      lines.append(group);
+      heads.append(svg("path", { class: cls, d: head }));
+      if (!picked || isOn(f)) taken.push({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, w: thick + 8, h: thick + 8 });
+    }
+    // Biggest first, so that they get the best positions.
+    for (const f of shown) {
+      const on = isOn(f);
+      if (picked ? !on : f.mw < (small ? BIG_ON_PHONES : BIG)) continue;
+      const words = picked ? gw(f.mw) : (f.mw / 1000).toFixed(1);
+      const size = (picked ? (small ? 13 : 15) : small ? 11 : 13) * unit;
+      const w = words.length * size * 0.58 + 9 * unit, h = size * 1.45;
+      // On the far side of the arrowhead from the selection, where the lines have spread apart.
+      const along = f.to === picked ? [0.3, 0.24, 0.36, 0.18, 0.5] : [0.7, 0.76, 0.64, 0.82, 0.5, 0.36, 0.28];
+      const box = placeLabel(POINTS[f.from]!, POINTS[f.to]!, w, h, widthOf(f.mw) + 2 * unit, along, taken, on || f.mw > BIGGEST);
+      if (!box) continue;
+      taken.push(box);
+      const label = svg("g", { class: `amount ${green(lowCarbon[f.from])}`, "font-size": size });
+      const text = svg("text", { x: box.x, y: box.y });
+      text.textContent = words;
+      label.append(svg("rect", { x: box.x - w / 2, y: box.y - h / 2, width: w, height: h, rx: 4 * unit, "stroke-width": 1.5 * unit }), text);
+      amounts.append(label);
     }
     for (const [id, place] of places) {
       const n = net.get(id);
@@ -179,21 +214,24 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
   new ResizeObserver(() => {
     if (!root.clientWidth || root.clientWidth === width) return;
     width = root.clientWidth;
-    frame();
+    draw(); // numbers are placed according to the size of the map
   }).observe(root);
   draw();
 
   return {
+    /** Closes the panel, for when the map is left. */
+    reset: () => pick(null),
     async refresh() {
       try {
         const { data, saved } = await get<Flows>("/api/flows");
         flows = data.flows.filter((f) => POINTS[f.from] && POINTS[f.to]);
+        lowCarbon = data.lowCarbon ?? {}; // missing from copies saved by an older version
         net = new Map([...netFlows(flows)].filter(([id]) => data.reported.includes(id)));
         const times = flows.map((f) => f.at);
         $("map-note").textContent = !flows.length ? "No flow data collected yet."
-          : `${saved ? "⚠ Can’t connect, so these are saved figures. " : ""}Select a country to see its energy mix. Flows in GW, measured between ${ukTime(Math.min(...times))} and ${ukTime(Math.max(...times))} (UK time).`;
-        fillTable($("flow-table"), ["From", "To", "GW", "Measured (UK time)"],
-          flows.map((f) => [PLACES[f.from]!, PLACES[f.to]!, gw(f.mw), ukTime(f.at)]));
+          : `${saved ? "⚠ Can’t connect, so these are saved figures. " : ""}Select a country to see its flows and energy mix. Figures are in GW, measured between ${ukTime(Math.min(...times))} and ${ukTime(Math.max(...times))} (UK time).`;
+        fillTable($("flow-table"), ["From", "To", "GW", "Exporter’s low-carbon share", "Measured (UK time)"],
+          flows.map((f) => [PLACES[f.from]!, PLACES[f.to]!, gw(f.mw), lowCarbon[f.from] === undefined ? "–" : percent(lowCarbon[f.from]!), ukTime(f.at)]));
         draw();
         if (picked) void fillPanel(picked, false);
       } catch (err) {

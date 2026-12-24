@@ -24,7 +24,12 @@ export interface Report { code: string; at: number; links: Record<string, number
 export interface Flow { from: string; to: string; mw: number; at: number }
 
 /** `reported` lists countries whose own figures are in: only their totals cover every border. */
-export interface Flows { flows: Flow[]; reported: string[] }
+export interface Flows {
+  flows: Flow[];
+  reported: string[];
+  /** Low-carbon share (0 to 1) of what each country is generating itself. */
+  lowCarbon: Record<string, number>;
+}
 
 /**
  * Most borders are reported by both sides, at different times. Takes the newer report, except that
