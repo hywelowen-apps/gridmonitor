@@ -1,0 +1,27 @@
+{
+  "name": "gridmonitor",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "dev": "wrangler dev --test-scheduled",
+    "build": "vite build",
+    "check": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json",
+    "test": "tsx --test test/*.test.ts",
+    "db:migrate": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "backfill": "tsx scripts/backfill.ts --local",
+    "backfill:remote": "tsx scripts/backfill.ts --remote",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "wrangler": "^4.177.0"
+  }
+}

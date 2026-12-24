@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Live electricity generation, imports, price and carbon intensity for Great Britain.">
+  <title>GB Grid Monitor</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M9 0 2 9h5l-1 7 8-10H9z' fill='%23257de0'/></svg>">
+  <link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+  <header>
+    <h1>GB Grid Monitor</h1>
+    <p id="updated" role="status">Loading…</p>
+  </header>
+  <main>
+    <section aria-labelledby="now-title">
+      <h2 id="now-title">Now</h2>
+      <div class="tiles">
+        <div class="hero"><span class="label">Demand</span><span class="value" id="demand">–</span></div>
+        <div class="tile"><span class="label">Price</span><span class="value" id="price">–</span><span class="note" id="price-at"></span></div>
+        <div class="tile"><span class="label">Carbon intensity</span><span class="value" id="carbon">–</span><span class="note" id="carbon-at"></span></div>
+        <div class="tile"><span class="label">Frequency</span><span class="value" id="frequency">–</span><span class="note">Target 50 Hz</span></div>
+      </div>
+      <div class="columns">
+        <div class="card"><h3>Sources</h3><table id="mix"></table></div>
+        <div class="card"><h3>Interconnectors</h3><table id="links"></table></div>
+      </div>
+    </section>
+    <section aria-labelledby="history-title">
+      <div class="filter">
+        <h2 id="history-title">History</h2>
+        <div class="ranges" role="group" aria-label="Time range">
+          <button type="button" data-range="day">Day</button>
+          <button type="button" data-range="week">Week</button>
+          <button type="button" data-range="year">Year</button>
+        </div>
+      </div>
+      <div id="charts">
+        <div class="card"><h3>Generation and imports <small>GW, exports below zero</small></h3><div id="legend"></div><div class="plot" id="chart-mix"></div></div>
+        <div class="columns">
+          <div class="card"><h3>Price <small>£/MWh</small></h3><div class="plot" id="chart-price"></div></div>
+          <div class="card"><h3>Carbon intensity <small>gCO₂/kWh</small></h3><div class="plot" id="chart-carbon"></div></div>
+        </div>
+        <details class="card"><summary>View as table</summary><div class="scroll"><table id="data"></table></div></details>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <p>Great Britain only; Northern Ireland is part of the all-island Irish grid. Solar and small wind farms are not metered centrally, so their output is estimated. Times are UK local time; yearly figures are daily averages.</p>
+    <p>Contains BMRS data © Elexon Limited copyright and database right <span id="copyright-year">2026</span>. Supported by <a href="https://www.neso.energy/data-portal">National Energy SO Open Data</a>. Solar estimates from <a href="https://www.solar.sheffield.ac.uk/pvlive/">Sheffield Solar PV_Live</a>. Carbon intensity from the <a href="https://carbonintensity.org.uk/">Carbon Intensity API</a>.</p>
+  </footer>
+  <script type="module" src="/web/main.ts"></script>
+</body>
+</html>

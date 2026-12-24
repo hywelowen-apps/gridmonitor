@@ -1,0 +1,65 @@
+:root {
+  color-scheme: light dark;
+  --plane: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11, 11, 11, 0.1);
+  --wind: #257de0; --gas: #f47230; --hydro: #00b894; --solar: #f2a600;
+  --biomass: #ee7fac; --nuclear: #008a17; --imports: #6a4ce2; --other: #ec4647;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --plane: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255, 255, 255, 0.1);
+    --wind: #338ced; --gas: #e76624; --hydro: #00a888; --solar: #d28e05;
+    --biomass: #e24d8b; --nuclear: #0aac23; --imports: #9887ef; --other: #eb6263;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 1120px; padding: 24px 16px; background: var(--plane); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header, .filter { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 18px; margin: 28px 0 12px; }
+h3 { font-size: 15px; margin: 0 0 10px; }
+small, .label, .note, #updated, footer { color: var(--ink-2); font-size: 13px; font-weight: 400; }
+#updated { margin: 0; }
+#updated.stale { color: var(--ink); font-weight: 600; }
+.card, .tiles { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; min-width: 0; }
+.tiles { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 16px; align-items: end; }
+.tiles > div { display: flex; flex-direction: column; }
+.value { font-size: 26px; font-weight: 600; line-height: 1.25; }
+.hero .value { font-size: 52px; line-height: 1.1; }
+.columns { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 5px 0 5px 12px; text-align: right; font-weight: 400; border-top: 1px solid var(--grid); }
+thead th { color: var(--ink-2); font-size: 13px; border-top: 0; }
+th:first-child { text-align: left; padding-left: 0; }
+.scroll { max-height: 420px; overflow: auto; margin-top: 12px; }
+.scroll thead th { position: sticky; top: 0; background: var(--surface); }
+.scroll th, .scroll td { white-space: nowrap; }
+summary { cursor: pointer; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; }
+#legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--ink-2); margin-bottom: 8px; }
+#legend .swatch { margin-right: 6px; }
+.ranges { display: flex; gap: 4px; }
+button { font: inherit; color: var(--ink-2); background: none; border: 1px solid transparent; border-radius: 8px; padding: 5px 14px; cursor: pointer; }
+button:hover { background: var(--grid); }
+button[aria-pressed="true"] { color: var(--ink); font-weight: 600; background: var(--surface); border-color: var(--axis); }
+#charts { transition: opacity 0.15s; }
+#charts.loading { opacity: 0.5; }
+.plot { position: relative; }
+.plot svg { display: block; width: 100%; touch-action: pan-y; }
+.plot svg:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--wind); outline-offset: 2px; border-radius: 4px; }
+.plot text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tip { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 1; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; padding: 8px 10px; font-size: 13px; white-space: nowrap; }
+.tip[hidden] { display: none; }
+.tip div { display: flex; align-items: center; gap: 6px; }
+.tip i { width: 12px; height: 2px; }
+.tip b { min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
+.tip span, .tip p { color: var(--ink-2); margin: 0; }
+footer { margin-top: 24px; }
+a { color: inherit; }
+@media (max-width: 720px) {
+  .columns { grid-template-columns: 1fr; }
+  .tiles { grid-template-columns: 1fr 1fr; align-items: start; }
+  .hero { grid-column: 1 / -1; }
+  .value { font-size: 20px; }
+}
