@@ -47,3 +47,9 @@ slices (`src/window.ts`), so that each run stays within the free plan's 10 ms of
 
 "Demand" is metered generation plus net imports plus the wind and solar estimates.
 Gaps in a source are drawn as gaps. Keep the attribution in the page footer: Elexon's licence requires it.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The data is not covered by it: each source above has its own terms.
+
+Inspired by Kate Morley's [National Grid: Live](https://grid.iamkate.com/).
