@@ -1,5 +1,6 @@
 import { type Country, EUROPE, findCountry, GB } from "./countries.ts";
 import { type EuRow, fetchEuPrice, fetchFlows, fetchPower, hasPrice } from "./europe.ts";
+import { type Flows, mergeFlows, type Report } from "./flows.ts";
 import { DAY, HALF_HOUR, type History, type Live, type Point, type Range } from "./model.ts";
 import {
   fetchCarbon, fetchFrequency, fetchFuel, fetchNeso, fetchPrice, fetchSolar, NESO_RECENT, type HalfHourRow,
@@ -178,6 +179,16 @@ async function euLive(db: D1Database, country: string, now: number): Promise<Liv
   };
 }
 
+/** Every border's latest flow. A country silent for a day is left out rather than shown as current. */
+async function flows(db: D1Database, now: number): Promise<Flows> {
+  const [eu, gb] = await db.batch([
+    db.prepare("SELECT country AS code, links, links_at AS at FROM eu_status WHERE links_at > ?1").bind(now - DAY),
+    db.prepare("SELECT 'gb' AS code, links, ts AS at FROM live WHERE links IS NOT NULL AND ts > ?1 ORDER BY ts DESC LIMIT 1").bind(now - DAY),
+  ]);
+  const rows = [...(eu?.results ?? []), ...(gb?.results ?? [])] as { code: string; links: string; at: number }[];
+  return { flows: mergeFlows(rows.map((r): Report => ({ ...r, links: JSON.parse(r.links) }))), reported: rows.map((r) => r.code) };
+}
+
 const isRange = (v: string | null): v is Range => v === "day" || v === "week" || v === "year";
 
 export default {
@@ -186,24 +197,25 @@ export default {
     if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
     const range = url.searchParams.get("range");
     const isLive = url.pathname === "/api/live";
-    if (!isLive && url.pathname !== "/api/history") return Response.json({ error: "Not found" }, { status: 404 });
-    if (!isLive && !isRange(range)) return Response.json({ error: "range must be day, week or year" }, { status: 400 });
+    const isFlows = url.pathname === "/api/flows";
+    if (!isLive && !isFlows && url.pathname !== "/api/history") return Response.json({ error: "Not found" }, { status: 404 });
+    if (!isLive && !isFlows && !isRange(range)) return Response.json({ error: "range must be day, week or year" }, { status: 400 });
 
     const country = findCountry(url.searchParams.get("country") ?? GB.code);
     if (!country) return Response.json({ error: "Unknown country" }, { status: 400 });
     const { code } = country;
 
     // Canonical key, so junk query strings cannot bypass the cache.
-    const key = new Request(`${url.origin}${url.pathname}?country=${code}${isLive ? "" : `&range=${range}`}`);
+    const key = new Request(isFlows ? `${url.origin}${url.pathname}` : `${url.origin}${url.pathname}?country=${code}${isLive ? "" : `&range=${range}`}`);
     const cached = await caches.default.match(key);
     if (cached) return cached;
 
     const now = Math.floor(Date.now() / 1000);
-    const body = code === GB.code
+    const body = isFlows ? await flows(env.DB, now) : code === GB.code
       ? await (isLive ? live(env.DB, now) : history(env.DB, range as Range, now))
       : await (isLive ? euLive(env.DB, code, now) : euHistory(env.DB, code, range as Range, now));
     const response = Response.json(body, {
-      headers: { "Cache-Control": `public, max-age=${!isLive && range === "year" ? 900 : 60}` },
+      headers: { "Cache-Control": `public, max-age=${!isLive && !isFlows && range === "year" ? 900 : 60}` },
     });
     ctx.waitUntil(caches.default.put(key, response.clone()));
     return response;

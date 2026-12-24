@@ -74,12 +74,12 @@ export function drawMix(root: HTMLElement, table: HTMLElement, p: Point | null, 
   const has = (list: readonly Source[]) => list.filter((s) => p[s] !== null).sort((a, b) => mw(b) - mw(a));
   const line = (s: Source) => [label(NAMES[s], s), gw(mw(s)), share(mw(s))];
   const group = (key: keyof typeof GROUP, value: number) => [label(GROUP[key], key), gw(value), share(value)];
-  const clean = has([...RENEWABLE, "nuclear"]).map(line);
-  fillTable(table, ["Generation", "GW", "Share"], [
-    group("low", mix.lowCarbon), ...clean, group("fossil", mix.fossil), ...has(FOSSIL).map(line), group("other", mix.other),
-  ]);
-  const rows = table.querySelectorAll("tbody tr");
-  for (const i of [0, clean.length + 1, rows.length - 1]) rows[i]?.classList.add("group");
+  // The sources add up to the total. The groups count the same power again, so they sit apart.
+  fillTable(table, ["Source", "GW", "Share"], [
+    ...has([...RENEWABLE, "nuclear"]).map(line), ...has(FOSSIL).map(line), line("other"),
+    ["Total generated", gw(mix.generation), percent(1)],
+  ], ["Of that total", [group("low", mix.lowCarbon), group("fossil", mix.fossil)]]);
+  table.querySelector("tbody tr:last-child")?.classList.add("group");
 }
 
 function label(name: string, color: string) {

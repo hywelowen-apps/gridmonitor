@@ -40,6 +40,20 @@ export function niceTicks(min: number, max: number, count = 5): number[] {
   return ticks;
 }
 
+/** Outline of an arrow between two points, stopping `inset` short of each. Null if there is no room. */
+export function arrow([x0, y0]: [number, number], [x1, y1]: [number, number], width: number, inset: number): string | null {
+  const length = Math.hypot(x1 - x0, y1 - y0);
+  const ux = (x1 - x0) / length, uy = (y1 - y0) / length;
+  const gap = Math.min(inset, length * 0.22);
+  const half = width / 2, wing = half + 3.5;
+  const head = Math.min(wing * 1.7, (length - 2 * gap) * 0.6);
+  if (!(head > 0)) return null;
+  // Along the arrow, then to its right.
+  const at = (a: number, b: number) => `${(x0 + ux * a - uy * b).toFixed(1)} ${(y0 + uy * a + ux * b).toFixed(1)}`;
+  const tip = length - gap, neck = tip - head;
+  return `M${[at(gap, -half), at(neck, -half), at(neck, -wing), at(tip, 0), at(neck, wing), at(neck, half), at(gap, half)].join("L")}Z`;
+}
+
 /** Path for a slice of a ring. Angles are fractions of a turn, clockwise from the top. */
 export function arc(r0: number, r1: number, from: number, to: number): string {
   const at = (r: number, turn: number) => {

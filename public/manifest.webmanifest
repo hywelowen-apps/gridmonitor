@@ -1,6 +1,6 @@
 {
   "id": "/",
-  "name": "Grid Monitor",
+  "name": "European Electricity Grid Monitor",
   "short_name": "Grid Monitor",
   "description": "Live electricity generation, imports, price and carbon intensity for Great Britain and 26 other European countries.",
   "lang": "en-GB",

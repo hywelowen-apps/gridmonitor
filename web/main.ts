@@ -1,6 +1,7 @@
 import { type Country, EUROPE, findCountry, GB } from "../src/countries.ts";
 import { average, type History, type Live, type Range, SOURCES, total } from "../src/model.ts";
 import { drawChart, formatTime, type Row } from "./chart.ts";
+import { startMap } from "./map.ts";
 import { drawMix } from "./mix.ts";
 import { startTheme } from "./theme.ts";
 import { $, fillTable, gw, money, NAMES, swatch } from "./ui.ts";
@@ -30,7 +31,7 @@ async function get<T>(path: string): Promise<{ data: T; saved: boolean }> {
 }
 
 function showCountry() {
-  document.title = `${country.name} – Grid Monitor`;
+  document.title = `${country.name} – European Electricity Grid Monitor`;
   $("now").hidden = $("history").hidden = true; // never leave one country's figures under another's name
   $("updated").textContent = "Loading…";
   $("updated").classList.remove("stale");
@@ -166,6 +167,7 @@ function loadLive() {
   get<Live>(`/api/live?country=${wanted.code}`).then(current(showLive)).catch(current(fail));
 }
 const refresh = () => {
+  void map.refresh();
   loadLive();
   void loadHistory();
 };
@@ -185,6 +187,11 @@ addEventListener("hashchange", () => {
   }
   void loadHistory();
 });
+const map = startMap(get, (code) => {
+  goTo(code, range);
+  $("country-bar").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  $("country").focus({ preventScroll: true });
+});
 startTheme();
 showCountry();
 $("copyright-year").textContent = String(new Date().getFullYear());
@@ -203,7 +210,7 @@ addEventListener("online", refresh);
 
 /** Once the service worker is in charge, loads every range of this country to have them all offline. */
 const saveForOffline = () => {
-  for (const path of [`/api/live?country=${country.code}`, ...["day", "week", "year"].map((r) => `/api/history?country=${country.code}&range=${r}`)]) get(path).catch(console.error);
+  for (const path of ["/api/flows", `/api/live?country=${country.code}`, ...["day", "week", "year"].map((r) => `/api/history?country=${country.code}&range=${r}`)]) get(path).catch(console.error);
 };
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   if (navigator.serviceWorker.controller) saveForOffline();

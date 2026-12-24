@@ -19,7 +19,7 @@ export function swatch(color: string) {
   return el;
 }
 
-export function fillTable(table: HTMLElement, head: string[], rows: (string | Node)[][]) {
+export function fillTable(table: HTMLElement, head: string[], rows: (string | Node)[][], apart?: [title: string, rows: (string | Node)[][]]) {
   const line = (cells: (string | Node)[], header: boolean) => {
     const tr = document.createElement("tr");
     cells.forEach((c, i) => {
@@ -35,4 +35,15 @@ export function fillTable(table: HTMLElement, head: string[], rows: (string | No
   thead.append(line(head, true));
   tbody.append(...rows.map((r) => line(r, false)));
   table.replaceChildren(thead, tbody);
+  if (!apart) return;
+  const extra = document.createElement("tbody");
+  extra.className = "apart";
+  const title = document.createElement("tr");
+  const cell = document.createElement("th");
+  cell.colSpan = head.length;
+  cell.scope = "rowgroup";
+  cell.append(apart[0]);
+  title.append(cell);
+  extra.append(title, ...apart[1].map((r) => line(r, false)));
+  table.append(extra);
 }
