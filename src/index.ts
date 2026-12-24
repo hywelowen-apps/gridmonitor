@@ -3,12 +3,11 @@ import {
   fetchCarbon, fetchFrequency, fetchFuel, fetchNeso, fetchPrice, fetchSolar, mergeRows, NESO_RECENT, type HalfHourRow,
 } from "./sources.ts";
 import { ROLLUP_DAILY, type StoredRow, toPoints, UPSERT_HH, UPSERT_LIVE } from "./store.ts";
+import { pollWindow } from "./window.ts";
 
 interface Env { DB: D1Database }
 
 const KEEP_LIVE = 3 * DAY;
-/** How far back a run will reach to repair a gap. Longer outages need the backfill script. */
-const MAX_CATCH_UP = 6 * DAY;
 
 /** Resolves to `fallback` on failure so one broken source cannot block the others. */
 async function attempt<T>(name: string, work: Promise<T>, fallback: T): Promise<T> {
@@ -40,18 +39,15 @@ async function pollLive(db: D1Database, now: number) {
 
 async function pollHalfHourly(db: D1Database, now: number) {
   const last = (await db.prepare("SELECT MAX(ts) AS ts FROM hh WHERE wind IS NOT NULL").first<{ ts: number | null }>())?.ts ?? 0;
-  // Re-read a few hours routinely, and two days once a night, to pick up revisions.
-  const hour = new Date(now * 1000).getUTCHours();
-  const lookBack = hour === 3 ? 2 * DAY : 6 * 3600;
-  const from = Math.max(Math.min(last, now - lookBack), now - MAX_CATCH_UP);
+  const { from, to } = pollWindow(now, last);
   const none: HalfHourRow[] = [];
   const parts = await Promise.all([
-    attempt("FUELHH", fetchFuel("FUELHH", from, now).then((rows) => rows.map(({ links: _, ...r }): HalfHourRow => r)), none),
-    attempt("price", fetchPrice(from, now), none),
-    attempt("PV_Live", fetchSolar(from, now), none),
-    attempt("carbon", fetchCarbon(from, now), none),
-    // Reaching a day ahead stores the forecast, which covers us if NESO goes down.
-    attempt("NESO", fetchNeso(NESO_RECENT, { from, to: now + DAY }).then((r) => r.rows), none),
+    attempt("FUELHH", fetchFuel("FUELHH", from, to).then((rows) => rows.map(({ links: _, ...r }): HalfHourRow => r)), none),
+    attempt("price", fetchPrice(from, to), none),
+    attempt("PV_Live", fetchSolar(from, to), none),
+    attempt("carbon", fetchCarbon(from, to), none),
+    // Routine runs reach a day ahead to store the forecast, which covers us if NESO goes down.
+    attempt("NESO", fetchNeso(NESO_RECENT, { from, to: to === now ? now + DAY : to }).then((r) => r.rows), none),
   ]);
   const rows = mergeRows(parts.flat());
   if (!rows.length) return;

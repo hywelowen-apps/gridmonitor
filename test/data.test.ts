@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { type Point } from "../src/model.ts";
 import { groupFuel, mergeRows, parsePvLive, settlementToUnix, toUnix } from "../src/sources.ts";
 import { type StoredRow, toPoints } from "../src/store.ts";
+import { pollWindow } from "../src/window.ts";
 import { segments, stack } from "../web/geometry.ts";
 
 test("settlement periods follow London time", () => {
@@ -65,4 +66,22 @@ test("exports stack below zero", () => {
 
 test("gaps split the series", () => {
   assert.deepEqual(segments([0, 300, 600, 3000, 3300], 300), [[0, 1, 2], [3, 4]]);
+});
+
+test("overnight slices cover the previous two days without gaps", () => {
+  const slices = [2, 3, 4, 5].flatMap((h) => [15, 45].map((m) => {
+    const now = toUnix(`2026-12-24T0${h}:${m}Z`);
+    return pollWindow(now, now - 2700);
+  }));
+  assert.equal(slices[0]!.to, toUnix("2026-12-24T02:00Z"));
+  assert.equal(slices.at(-1)!.from, toUnix("2026-12-22T02:00Z"));
+  slices.slice(1).forEach((s, i) => assert.equal(s.to, slices[i]!.from));
+  assert.ok(slices.every((s) => s.to - s.from === 6 * 3600));
+});
+
+test("other runs read the latest six hours, or back to the last row after an outage", () => {
+  const first = toUnix("2026-12-24T03:05Z"), second = toUnix("2026-12-24T03:15Z");
+  assert.deepEqual(pollWindow(first, first - 2700), { from: first - 6 * 3600, to: first });
+  assert.deepEqual(pollWindow(second, second - 86400), { from: second - 86400, to: second });
+  assert.deepEqual(pollWindow(first, 0), { from: first - 6 * 86400, to: first });
 });

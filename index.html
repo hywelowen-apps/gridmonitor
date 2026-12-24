@@ -2,10 +2,15 @@
 <html lang="en-GB">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f9f9f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-title" content="GB Grid">
   <meta name="description" content="Live electricity generation, imports, price and carbon intensity for Great Britain.">
   <title>GB Grid Monitor</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M9 0 2 9h5l-1 7 8-10H9z' fill='%23257de0'/></svg>">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/web/style.css">
 </head>
 <body>
@@ -36,6 +41,7 @@
           <button type="button" data-range="year">Year</button>
         </div>
       </div>
+      <p id="history-note" role="status" hidden></p>
       <div id="charts">
         <div class="card"><h3>Generation and imports <small>GW, exports below zero</small></h3><div id="legend"></div><div class="plot" id="chart-mix"></div></div>
         <div class="columns">

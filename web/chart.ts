@@ -155,7 +155,16 @@ export function drawChart(root: HTMLElement, all: Point[], step: number, spec: S
   };
   el.addEventListener("pointermove", track);
   el.addEventListener("pointerdown", track);
-  el.addEventListener("pointerleave", hide);
+  // A finger lifting also "leaves", so after a tap keep the readout until the next tap elsewhere.
+  el.addEventListener("pointerleave", (e) => {
+    if (e.pointerType === "mouse") return hide();
+    const away = (tap: PointerEvent) => {
+      if (el.isConnected && el.contains(tap.target as Node)) return;
+      hide();
+      document.removeEventListener("pointerdown", away);
+    };
+    document.addEventListener("pointerdown", away);
+  });
   el.addEventListener("focus", () => { if (el.matches(":focus-visible")) show(current); });
   el.addEventListener("blur", hide);
   el.addEventListener("keydown", (e) => {

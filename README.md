@@ -6,6 +6,13 @@ Live and historical electricity data for Great Britain, on Cloudflare Workers.
 - `web/`, `index.html` – dashboard (plain TypeScript and SVG, bundled by Vite)
 - `scripts/backfill.ts` – loads the past year; safe to re-run, for example after an outage of more than 6 days
 
+## Phone app
+
+The dashboard is an installable web app: `public/manifest.webmanifest` and the icons make it
+installable, and `public/sw.js` keeps the last page and figures for use offline. Installed
+copies pick up a new deployment the next time they open with a signal. The service worker
+only runs in built versions (`npx vite build`), not under `vite dev`.
+
 ## Run locally
 
     npm install
@@ -16,6 +23,8 @@ Live and historical electricity data for Great Britain, on Cloudflare Workers.
 Cron jobs do not fire by themselves locally. To fetch new data, open
 `/cdn-cgi/handler/scheduled?cron=*/5+*+*+*+*` on the dev server, or re-run the backfill.
 Half-hourly sources are only polled at 5, 15, 35 and 45 minutes past the hour.
+Between 02:00 and 06:00 UTC the :15 and :45 runs re-read the previous two days in six-hour
+slices (`src/window.ts`), so that each run stays within the free plan's 10 ms of CPU.
 
 `npm test` runs the unit tests and `npm run check` the type checks.
 

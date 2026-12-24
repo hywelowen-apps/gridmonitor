@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "GB Grid Monitor",
+  "short_name": "GB Grid",
+  "description": "Live electricity generation, imports, price and carbon intensity for Great Britain.",
+  "lang": "en-GB",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f9f9f9",
+  "theme_color": "#f9f9f9",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -42,21 +42,23 @@ function fillTable(id: string, head: string[], rows: (string | Node)[][]) {
   $(id).replaceChildren(thead, tbody);
 }
 
-async function get<T>(path: string): Promise<T> {
-  const res = await fetch(path);
+/** `saved` means the service worker could not reach the server and used its last copy. */
+async function get<T>(path: string): Promise<{ data: T; saved: boolean }> {
+  // no-store because Cloudflare lengthens the browser cache time; the Worker still caches for a minute.
+  const res = await fetch(path, { cache: "no-store" });
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
-  return res.json() as Promise<T>;
+  return { data: (await res.json()) as T, saved: res.headers.has("X-Saved-Copy") };
 }
 
-function showLive(d: Live) {
+function showLive({ data: d, saved }: { data: Live; saved: boolean }) {
   const p = d.point;
   if (!p) {
     $("updated").textContent = "No data collected yet";
     return;
   }
   const stale = Date.now() / 1000 - p.ts > 1800;
-  $("updated").textContent = `${stale ? "⚠ Data is delayed. Last reading" : "Updated"} ${formatTime(p.ts, 300)}`;
-  $("updated").classList.toggle("stale", stale);
+  $("updated").textContent = `${saved ? "⚠ Can’t connect. Last reading" : stale ? "⚠ Data is delayed. Last reading" : "Updated"} ${formatTime(p.ts, 300)}`;
+  $("updated").classList.toggle("stale", saved || stale);
   const sum = total(p);
   $("demand").textContent = `${(sum / 1000).toFixed(1)} GW`;
   $("price").textContent = d.price ? `${pounds(d.price.value)}/MWh` : "–";
@@ -121,14 +123,21 @@ async function loadHistory() {
   }
   $("charts").classList.add("loading");
   try {
-    const data = await get<History>(`/api/history?range=${range}`);
+    const { data } = await get<History>(`/api/history?range=${range}`);
     if (id !== request) return; // a newer selection has replaced this one
     shown = data;
+    $("charts").hidden = false;
+    $("history-note").hidden = true;
     render();
-    $("charts").classList.remove("loading");
   } catch (err) {
-    if (id === request) fail(err);
+    if (id !== request) return;
+    console.error(err);
+    // Never leave another range's charts under this button.
+    $("charts").hidden = shown?.range !== range;
+    $("history-note").textContent = "⚠ Could not load the latest charts. Retrying shortly.";
+    $("history-note").hidden = false;
   }
+  $("charts").classList.remove("loading");
 }
 
 function fail(err: unknown) {
@@ -163,3 +172,14 @@ new ResizeObserver(() => {
 refresh();
 setInterval(() => { if (!document.hidden) refresh(); }, 60_000 * 2.5);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+addEventListener("online", refresh);
+
+/** Once the service worker is in charge, loads every range so they are all there when offline. */
+const saveForOffline = () => {
+  for (const path of ["/api/live", ...["day", "week", "year"].map((r) => `/api/history?range=${r}`)]) get(path).catch(console.error);
+};
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  if (navigator.serviceWorker.controller) saveForOffline();
+  else navigator.serviceWorker.addEventListener("controllerchange", saveForOffline, { once: true });
+  navigator.serviceWorker.register("/sw.js").catch(console.error);
+}

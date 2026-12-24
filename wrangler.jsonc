@@ -6,10 +6,11 @@
   // Wrangler runs this before dev and deploy, and again when web/ or src/ changes.
   "build": { "command": "npx vite build", "watch_dir": ["web", "src"] },
   "assets": { "directory": "dist", "not_found_handling": "404-page", "run_worker_first": ["/api/*"] },
+  "routes": [{ "pattern": "grid.hywelowen.org", "custom_domain": true }],
+  "workers_dev": false,
   "triggers": { "crons": ["*/5 * * * *"] },
   "observability": { "enabled": true },
   "d1_databases": [
-    // `npx wrangler d1 create gridmonitor` prints the database_id to add here before deploying.
-    { "binding": "DB", "database_name": "gridmonitor", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "gridmonitor", "database_id": "39c43fb1-b668-4212-9d81-eeb281b9cec2", "migrations_dir": "migrations" }
   ]
 }
