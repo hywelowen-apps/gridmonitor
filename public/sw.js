@@ -1,6 +1,6 @@
 // Lets the installed app open without a signal: always tries the network first,
 // then falls back to the last page and figures that loaded.
-const CACHE = "grid-v1";
+const CACHE = "grid-v2";
 const PAGE = "/";
 const PATIENCE = 6000;
 

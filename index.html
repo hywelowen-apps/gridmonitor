@@ -5,9 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f9f9f9" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
-  <meta name="apple-mobile-web-app-title" content="GB Grid">
-  <meta name="description" content="Live electricity generation, imports, price and carbon intensity for Great Britain.">
-  <title>GB Grid Monitor</title>
+  <meta name="apple-mobile-web-app-title" content="Grid Monitor">
+  <meta name="description" content="Live electricity generation, imports, price and carbon intensity for Great Britain and 26 other European countries.">
+  <title>Grid Monitor</title>
+  <script>
+    // Applies the saved theme before anything is drawn. web/theme.ts sets the cookie.
+    const theme = document.cookie.match(/(?:^|; )theme=(light|dark)(?:;|$)/);
+    if (theme) document.documentElement.dataset.theme = theme[1];
+  </script>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M9 0 2 9h5l-1 7 8-10H9z' fill='%23257de0'/></svg>">
   <link rel="apple-touch-icon" href="/icon-180.png">
   <link rel="manifest" href="/manifest.webmanifest">
@@ -15,24 +20,34 @@
 </head>
 <body>
   <header>
-    <h1>GB Grid Monitor</h1>
+    <div class="title">
+      <h1>Grid Monitor</h1>
+      <select id="country" aria-label="Country"></select>
+    </div>
+    <button type="button" id="theme"></button>
     <p id="updated" role="status">Loading…</p>
   </header>
   <main>
-    <section aria-labelledby="now-title">
+    <section id="now" aria-labelledby="now-title" hidden>
       <h2 id="now-title">Now</h2>
       <div class="tiles">
         <div class="hero"><span class="label">Demand</span><span class="value" id="demand">–</span></div>
         <div class="tile"><span class="label">Price</span><span class="value" id="price">–</span><span class="note" id="price-at"></span></div>
         <div class="tile"><span class="label">Carbon intensity</span><span class="value" id="carbon">–</span><span class="note" id="carbon-at"></span></div>
-        <div class="tile"><span class="label">Frequency</span><span class="value" id="frequency">–</span><span class="note">Target 50 Hz</span></div>
+        <div class="tile"><span class="label" id="fourth-label">Frequency</span><span class="value" id="fourth">–</span><span class="note" id="fourth-note"></span></div>
       </div>
-      <div class="columns">
-        <div class="card"><h3>Sources</h3><table id="mix"></table></div>
-        <div class="card"><h3>Interconnectors</h3><table id="links"></table></div>
+      <div class="columns now">
+        <div class="card">
+          <h3>Energy mix <small>of electricity generated in the country</small></h3>
+          <div class="mix"><div class="pie" id="mix-pie"></div><table id="mix"></table></div>
+        </div>
+        <div class="card">
+          <h3>Demand</h3><table id="balance"></table>
+          <h3 class="next">Cross-border flows <small id="links-at"></small></h3><table id="links"></table>
+        </div>
       </div>
     </section>
-    <section aria-labelledby="history-title">
+    <section id="history" aria-labelledby="history-title" hidden>
       <div class="filter">
         <h2 id="history-title">History</h2>
         <div class="ranges" role="group" aria-label="Time range">
@@ -43,9 +58,13 @@
       </div>
       <p id="history-note" role="status" hidden></p>
       <div id="charts">
+        <div class="card">
+          <h3>Average energy mix <small id="mix-range"></small></h3>
+          <div class="mix wide"><div class="pie" id="history-pie"></div><table id="history-mix"></table></div>
+        </div>
         <div class="card"><h3>Generation and imports <small>GW, exports below zero</small></h3><div id="legend"></div><div class="plot" id="chart-mix"></div></div>
         <div class="columns">
-          <div class="card"><h3>Price <small>£/MWh</small></h3><div class="plot" id="chart-price"></div></div>
+          <div class="card" id="price-card"><h3>Price <small id="price-unit">£/MWh</small></h3><div class="plot" id="chart-price"></div></div>
           <div class="card"><h3>Carbon intensity <small>gCO₂/kWh</small></h3><div class="plot" id="chart-carbon"></div></div>
         </div>
         <details class="card"><summary>View as table</summary><div class="scroll"><table id="data"></table></div></details>
@@ -53,8 +72,15 @@
     </section>
   </main>
   <footer>
-    <p>Great Britain only; Northern Ireland is part of the all-island Irish grid. Solar and small wind farms are not metered centrally, so their output is estimated. Times are UK local time; yearly figures are daily averages.</p>
-    <p>Contains BMRS data © Elexon Limited copyright and database right <span id="copyright-year">2026</span>. Supported by <a href="https://www.neso.energy/data-portal">National Energy SO Open Data</a>. Solar estimates from <a href="https://www.solar.sheffield.ac.uk/pvlive/">Sheffield Solar PV_Live</a>. Carbon intensity from the <a href="https://carbonintensity.org.uk/">Carbon Intensity API</a>.</p>
+    <p>Low-carbon means renewables (wind, solar, hydro and biomass, including geothermal) and nuclear. “Other” is waste and anything the source does not break down. The mix covers electricity generated in the country, so it leaves out imports and storage.</p>
+    <div data-for="gb">
+      <p>Great Britain only; Northern Ireland is part of the all-island Irish grid. Solar and small wind farms are not metered centrally, so their output is estimated. Times are UK local time; yearly figures are daily averages.</p>
+      <p>Contains BMRS data © Elexon Limited copyright and database right <span id="copyright-year">2026</span>. Supported by <a href="https://www.neso.energy/data-portal">National Energy SO Open Data</a>. Solar estimates from <a href="https://www.solar.sheffield.ac.uk/pvlive/">Sheffield Solar PV_Live</a>. Carbon intensity from the <a href="https://carbonintensity.org.uk/">Carbon Intensity API</a>.</p>
+    </div>
+    <div data-for="eu" hidden>
+      <p>Figures are published a few hours late, and some countries’ are incomplete. Carbon intensity is estimated from the generation mix, using the same factors as Great Britain’s, and leaves out imports. Times are local to the country; yearly figures are daily averages.</p>
+      <p>Generation and flows from <a href="https://www.energy-charts.info/">Energy-Charts / Fraunhofer ISE</a>. <span id="price-credit"></span></p>
+    </div>
   </footer>
   <script type="module" src="/web/main.ts"></script>
 </body>

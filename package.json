@@ -15,6 +15,8 @@
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "backfill": "tsx scripts/backfill.ts --local",
     "backfill:remote": "tsx scripts/backfill.ts --remote",
+    "backfill:europe": "tsx scripts/backfill-europe.ts --local",
+    "backfill:europe:remote": "tsx scripts/backfill-europe.ts --remote",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {

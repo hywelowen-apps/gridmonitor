@@ -1,4 +1,4 @@
-import { DAY, type Point, SOURCES } from "../src/model.ts";
+import { DAY, type Point, type Range, SOURCES } from "../src/model.ts";
 import { niceTicks, segments, stack } from "./geometry.ts";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -7,30 +7,33 @@ const PAD = { top: 10, right: 8, bottom: 26, left: 40 };
 export interface Row { label: string; value: string; color?: string }
 export interface Spec {
   height: number;
+  range: Range;
+  timeZone: string;
   label: string;
   /** "stack" draws the generation mix in GW; otherwise a line of one field. */
   kind: "stack" | "price" | "carbon";
   readout: (p: Point) => Row[];
 }
 
-const svg = (name: string, attrs: Record<string, string | number>) => {
+export const svg = (name: string, attrs: Record<string, string | number>) => {
   const el = document.createElementNS(NS, name);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
   return el;
 };
 
-const zone = (step: number) => (step === DAY ? "UTC" : "Europe/London");
-export const formatTime = (ts: number, step: number) =>
+/** Daily figures are for UTC days; everything else is shown in the country's own time. */
+const zone = (step: number, timeZone: string) => (step === DAY ? "UTC" : timeZone);
+export const formatTime = (ts: number, step: number, timeZone: string) =>
   new Date(ts * 1000).toLocaleString("en-GB", {
-    timeZone: zone(step), day: "numeric", month: "short",
+    timeZone: zone(step, timeZone), day: "numeric", month: "short",
     ...(step === DAY ? { year: "numeric" } : { weekday: "short", hour: "2-digit", minute: "2-digit" }),
   });
 
 /** Tick positions at local-time boundaries: every 3 hours, each midnight, or each month. */
-function timeTicks(from: number, to: number, step: number): { ts: number; text: string }[] {
+function timeTicks(from: number, to: number, step: number, range: Range, timeZone: string): { ts: number; text: string }[] {
   const out: { ts: number; text: string }[] = [];
   const part = (ts: number, o: Intl.DateTimeFormatOptions) =>
-    new Date(ts * 1000).toLocaleString("en-GB", { timeZone: zone(step), ...o });
+    new Date(ts * 1000).toLocaleString("en-GB", { timeZone: zone(step, timeZone), ...o });
   const unit = step === DAY ? DAY : 3600;
   for (let ts = Math.ceil(from / unit) * unit; ts <= to; ts += unit) {
     if (step === DAY) {
@@ -38,8 +41,8 @@ function timeTicks(from: number, to: number, step: number): { ts: number; text: 
       continue;
     }
     const hour = Number(part(ts, { hour: "2-digit", hourCycle: "h23" }));
-    if (step === 300 && hour % 3 === 0) out.push({ ts, text: `${String(hour).padStart(2, "0")}:00` });
-    if (step === 1800 && hour === 0) out.push({ ts, text: part(ts, { weekday: "short", day: "numeric" }) });
+    if (range === "day" && hour % 3 === 0) out.push({ ts, text: `${String(hour).padStart(2, "0")}:00` });
+    if (range === "week" && hour === 0) out.push({ ts, text: part(ts, { weekday: "short", day: "numeric" }) });
   }
   return out;
 }
@@ -75,7 +78,7 @@ export function drawChart(root: HTMLElement, all: Point[], step: number, spec: S
     el.append(text);
   }
   let lastLabel = -Infinity;
-  for (const t of timeTicks(t0, t1, step)) {
+  for (const t of timeTicks(t0, t1, step, spec.range, spec.timeZone)) {
     if (x(t.ts) - lastLabel < 46 || x(t.ts) > width - 18) continue;
     lastLabel = x(t.ts);
     const text = svg("text", { x: lastLabel, y: height - 6, "text-anchor": "middle" });
@@ -126,7 +129,7 @@ export function drawChart(root: HTMLElement, all: Point[], step: number, spec: S
       dot.setAttribute("visibility", "visible");
     }
     const heading = document.createElement("p");
-    heading.textContent = formatTime(p.ts, step);
+    heading.textContent = formatTime(p.ts, step, spec.timeZone);
     tip.replaceChildren(heading, ...spec.readout(p).map((r) => {
       const row = document.createElement("div");
       const key = document.createElement("i");

@@ -1,6 +1,6 @@
 # GB Grid Monitor
 
-Live and historical electricity data for Great Britain, on Cloudflare Workers.
+Live and historical electricity data for Great Britain and 26 other European countries, on Cloudflare Workers.
 
 - `src/` – Worker: a cron job polls the sources into D1; `/api/live` and `/api/history?range=day|week|year` serve them
 - `web/`, `index.html` – dashboard (plain TypeScript and SVG, bundled by Vite)
@@ -13,17 +13,33 @@ installable, and `public/sw.js` keeps the last page and figures for use offline.
 copies pick up a new deployment the next time they open with a signal. The service worker
 only runs in built versions (`npx vite build`), not under `vite dev`.
 
+## Countries
+
+Great Britain comes from Elexon, NESO, Sheffield Solar and the Carbon Intensity API, every five
+minutes. The others (`src/countries.ts`) are read one a minute in turn, generation and then
+flows with prices, so each is refreshed about hourly (`src/europe.ts`):
+
+- Generation and flows: chart files of [Energy-Charts](https://www.energy-charts.info/llms.txt)
+  (Fraunhofer ISE), free for non-commercial use with attribution. Figures arrive 1.5 to 7 hours late.
+- Prices: [SMARD](https://www.smard.de) (CC BY 4.0) and, for Spain, Red Eléctrica. Do not use
+  the prices in the Energy-Charts files: they are licensed and may not be republished.
+- Carbon intensity is estimated from the mix (`estimateCarbon` in `src/model.ts`).
+
+"Low-carbon" is renewables plus nuclear, as a share of what the country itself generates.
+
 ## Run locally
 
     npm install
     npm run db:migrate
     npm run backfill
+    npm run backfill:europe
     npm run dev
 
 Cron jobs do not fire by themselves locally. To fetch new data, open
-`/cdn-cgi/handler/scheduled?cron=*/5+*+*+*+*` on the dev server, or re-run the backfill.
-Half-hourly sources are only polled at 5, 15, 35 and 45 minutes past the hour.
-Between 02:00 and 06:00 UTC the :15 and :45 runs re-read the previous two days in six-hour
+`/cdn-cgi/handler/scheduled?cron=*+*+*+*+*` on the dev server, or re-run the backfills.
+Which country a run fetches depends on the minute.
+Half-hourly sources are only polled at 6, 16, 36 and 46 minutes past the hour.
+Between 02:00 and 06:00 UTC the :16 and :46 runs re-read the previous two days in six-hour
 slices (`src/window.ts`), so that each run stays within the free plan's 10 ms of CPU.
 
 `npm test` runs the unit tests and `npm run check` the type checks.
@@ -34,9 +50,10 @@ slices (`src/window.ts`), so that each run stays within the free plan's 10 ms of
     npx wrangler d1 create gridmonitor     # add the printed database_id to wrangler.jsonc
     npm run db:migrate:remote
     npm run backfill:remote
+    npm run backfill:europe:remote
     npm run deploy
 
-## Data
+## Data for Great Britain
 
 | Source | Used for | Interval |
 |---|---|---|

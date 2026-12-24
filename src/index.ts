@@ -1,13 +1,19 @@
+import { type Country, EUROPE, findCountry, GB } from "./countries.ts";
+import { type EuRow, fetchEuPrice, fetchFlows, fetchPower, hasPrice } from "./europe.ts";
 import { DAY, HALF_HOUR, type History, type Live, type Point, type Range } from "./model.ts";
 import {
-  fetchCarbon, fetchFrequency, fetchFuel, fetchNeso, fetchPrice, fetchSolar, mergeRows, NESO_RECENT, type HalfHourRow,
+  fetchCarbon, fetchFrequency, fetchFuel, fetchNeso, fetchPrice, fetchSolar, NESO_RECENT, type HalfHourRow,
 } from "./sources.ts";
-import { ROLLUP_DAILY, type StoredRow, toPoints, UPSERT_HH, UPSERT_LIVE } from "./store.ts";
-import { pollWindow } from "./window.ts";
+import {
+  type EuStoredRow, mergeByTime, NET_IMPORTS, ROLLUP_DAILY, ROLLUP_EU, type StoredRow, toEuPoints, toPoints, UPSERT_EU, UPSERT_EU_STATUS,
+  UPSERT_HH, UPSERT_LIVE,
+} from "./store.ts";
+import { jobAt, pollWindow } from "./window.ts";
 
 interface Env { DB: D1Database }
 
 const KEEP_LIVE = 3 * DAY;
+const KEEP_EU = 14 * DAY;
 
 /** Resolves to `fallback` on failure so one broken source cannot block the others. */
 async function attempt<T>(name: string, work: Promise<T>, fallback: T): Promise<T> {
@@ -49,7 +55,7 @@ async function pollHalfHourly(db: D1Database, now: number) {
     // Routine runs reach a day ahead to store the forecast, which covers us if NESO goes down.
     attempt("NESO", fetchNeso(NESO_RECENT, { from, to: to === now ? now + DAY : to }).then((r) => r.rows), none),
   ]);
-  const rows = mergeRows(parts.flat());
+  const rows = mergeByTime(parts.flat());
   if (!rows.length) return;
   await db.batch([
     db.prepare(UPSERT_HH).bind(JSON.stringify(rows)),
@@ -57,8 +63,41 @@ async function pollHalfHourly(db: D1Database, now: number) {
   ]);
 }
 
+/** Updates one country's generation, or its flows and prices: together they can exceed 10 ms of CPU. */
+async function pollEurope(db: D1Database, country: Country, part: "power" | "flows", now: number) {
+  const { code } = country;
+  const [newest, status] = await db.batch([
+    db.prepare("SELECT ts FROM eu WHERE country = ?1 AND other IS NOT NULL ORDER BY ts DESC LIMIT 1").bind(code),
+    db.prepare("SELECT step, links_at FROM eu_status WHERE country = ?1").bind(code),
+  ]);
+  const saved = status?.results[0] as { step: number; links_at: number | null } | undefined;
+  const last = part === "power" ? (newest?.results[0] as { ts: number } | undefined)?.ts : saved?.links_at;
+  // Overnight, look back further for revisions. Longer outages need the backfill script.
+  const overnight = [2, 3].includes(new Date(now * 1000).getUTCHours());
+  const from = Math.max(Math.min(last ?? 0, now - (overnight ? 2 * DAY : DAY / 2)), now - 6 * DAY);
+
+  let rows: EuRow[], step = saved?.step ?? HALF_HOUR, links: { ts: number; values: Record<string, number> } | null = null;
+  if (part === "power") {
+    ({ rows, step } = await fetchPower(country, from, now));
+  } else {
+    const [flows, prices] = await Promise.all([
+      attempt(`flows ${code}`, fetchFlows(country, step, from, now), { rows: [], links: null }),
+      hasPrice(country) ? attempt(`price ${code}`, fetchEuPrice(country, from, now, step), []) : [],
+    ]);
+    rows = mergeByTime([...flows.rows, ...prices]);
+    links = flows.links;
+  }
+  if (!rows.length) return;
+  await db.batch([
+    db.prepare(UPSERT_EU).bind(JSON.stringify(rows), code),
+    db.prepare(ROLLUP_EU).bind(code, from, step),
+    db.prepare(UPSERT_EU_STATUS).bind(code, step, links ? JSON.stringify(links.values) : null, links?.ts ?? null),
+    db.prepare("DELETE FROM eu WHERE country = ?1 AND ts < ?2").bind(code, now - KEEP_EU),
+  ]);
+}
+
 const JOINED = `
-SELECT l.ts, l.wind, l.gas, l.hydro, l.biomass, l.nuclear, l.imports, l.other,
+SELECT l.ts, l.wind, l.gas, l.hydro, l.biomass, l.nuclear, l.imports, l.coal, l.storage, l.other,
        h.embedded_wind, h.solar_pv, h.solar_neso, h.price, h.carbon
 FROM live l LEFT JOIN hh h ON h.ts = l.ts / ${HALF_HOUR} * ${HALF_HOUR}`;
 
@@ -75,7 +114,7 @@ async function history(db: D1Database, range: Range, now: number): Promise<Histo
   // Whole days only: a part-finished or patchy day would give a misleading mean.
   const today = Math.floor(now / DAY) * DAY;
   const { results } = await db
-    .prepare(`SELECT ts, wind, gas, hydro, solar, biomass, nuclear, imports, other, price, carbon
+    .prepare(`SELECT ts, wind, gas, hydro, solar, biomass, nuclear, imports, coal, storage, other, price, carbon
               FROM daily WHERE ts >= ?1 AND ts < ?2 AND n >= 44 ORDER BY ts`)
     .bind(today - 365 * DAY, today).all<Point>();
   return { range, step: DAY, points: results };
@@ -100,6 +139,45 @@ async function live(db: D1Database, now: number): Promise<Live> {
   };
 }
 
+const EU_SELECT = (imports: string) =>
+  `SELECT ts, wind, gas, hydro, solar, biomass, nuclear, ${imports} AS imports, coal, storage, other, price`;
+/** Newest period with generation: these countries report hours late, so ranges end there, not now. */
+const EU_NEWEST = "(SELECT MAX(ts) FROM eu WHERE country = ?1 AND other IS NOT NULL)";
+
+async function euHistory(db: D1Database, country: string, range: Range, now: number): Promise<History> {
+  if (range === "year") {
+    const today = Math.floor(now / DAY) * DAY;
+    const { results } = await db.prepare(`${EU_SELECT("imports")} FROM eu_daily WHERE country = ?1 AND ts >= ?2 AND ts < ?3 AND hours >= 22 ORDER BY ts`)
+      .bind(country, today - 365 * DAY, today).all<EuStoredRow>();
+    return { range, step: DAY, points: toEuPoints(results) };
+  }
+  const [rows, status] = await db.batch([
+    db.prepare(`${EU_SELECT(NET_IMPORTS)} FROM eu WHERE country = ?1 AND ts > ${EU_NEWEST} - ?2 AND other IS NOT NULL ORDER BY ts`)
+      .bind(country, range === "day" ? DAY : 7 * DAY),
+    db.prepare("SELECT step FROM eu_status WHERE country = ?1").bind(country),
+  ]);
+  const step = (status?.results[0] as { step: number } | undefined)?.step ?? HALF_HOUR;
+  return { range, step, points: toEuPoints((rows?.results ?? []) as EuStoredRow[]) };
+}
+
+async function euLive(db: D1Database, country: string, now: number): Promise<Live> {
+  const [newest, status, price] = await db.batch([
+    db.prepare(`${EU_SELECT(NET_IMPORTS)} FROM eu WHERE country = ?1 AND ts = ${EU_NEWEST}`).bind(country),
+    db.prepare("SELECT links, links_at FROM eu_status WHERE country = ?1").bind(country),
+    db.prepare("SELECT ts, price AS value FROM eu WHERE country = ?1 AND ts > ?2 AND price IS NOT NULL ORDER BY ts DESC LIMIT 1").bind(country, now - DAY),
+  ]);
+  const point = toEuPoints((newest?.results ?? []) as EuStoredRow[])[0] ?? null;
+  const flows = status?.results[0] as { links: string; links_at: number | null } | undefined;
+  return {
+    point,
+    frequency: null,
+    links: flows ? JSON.parse(flows.links) : {},
+    linksAt: flows?.links_at ?? null,
+    price: (price?.results[0] as Live["price"]) ?? null,
+    carbon: point && point.carbon !== null ? { ts: point.ts, value: point.carbon } : null,
+  };
+}
+
 const isRange = (v: string | null): v is Range => v === "day" || v === "week" || v === "year";
 
 export default {
@@ -111,13 +189,19 @@ export default {
     if (!isLive && url.pathname !== "/api/history") return Response.json({ error: "Not found" }, { status: 404 });
     if (!isLive && !isRange(range)) return Response.json({ error: "range must be day, week or year" }, { status: 400 });
 
+    const country = findCountry(url.searchParams.get("country") ?? GB.code);
+    if (!country) return Response.json({ error: "Unknown country" }, { status: 400 });
+    const { code } = country;
+
     // Canonical key, so junk query strings cannot bypass the cache.
-    const key = new Request(`${url.origin}${url.pathname}${isLive ? "" : `?range=${range}`}`);
+    const key = new Request(`${url.origin}${url.pathname}?country=${code}${isLive ? "" : `&range=${range}`}`);
     const cached = await caches.default.match(key);
     if (cached) return cached;
 
     const now = Math.floor(Date.now() / 1000);
-    const body = isLive ? await live(env.DB, now) : await history(env.DB, range as Range, now);
+    const body = code === GB.code
+      ? await (isLive ? live(env.DB, now) : history(env.DB, range as Range, now))
+      : await (isLive ? euLive(env.DB, code, now) : euHistory(env.DB, code, range as Range, now));
     const response = Response.json(body, {
       headers: { "Cache-Control": `public, max-age=${!isLive && range === "year" ? 900 : 60}` },
     });
@@ -127,8 +211,10 @@ export default {
 
   async scheduled(event, env) {
     const now = Math.floor(event.scheduledTime / 1000);
-    // Half-hourly sources publish a few minutes after each period ends; try twice.
-    const halfHourly = [5, 15].includes(new Date(now * 1000).getUTCMinutes() % 30);
-    await Promise.all([pollLive(env.DB, now), halfHourly ? pollHalfHourly(env.DB, now) : undefined]);
+    const count = EUROPE.length;
+    const job = jobAt(now, 2 * count);
+    if (job.kind === "live") await pollLive(env.DB, now);
+    else if (job.kind === "half-hourly") await pollHalfHourly(env.DB, now);
+    else await pollEurope(env.DB, EUROPE[job.turn % count]!, job.turn < count ? "power" : "flows", now);
   },
 } satisfies ExportedHandler<Env>;

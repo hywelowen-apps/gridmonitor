@@ -1,42 +1,18 @@
 /**
- * Loads the past year of half-hourly data (and the last day of 5-minute data) into D1.
+ * Loads the past year of GB half-hourly data (and the last day of 5-minute data) into D1.
  *   npm run backfill          local database
  *   npm run backfill:remote   deployed database
  * Safe to re-run: rows are upserted.
  */
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { DAY } from "../src/model.ts";
 import {
-  fetchCarbon, fetchFuel, fetchNeso, fetchPrice, fetchSolar, type HalfHourRow, mergeRows, NESO_RECENT,
+  fetchCarbon, fetchFuel, fetchNeso, fetchPrice, fetchSolar, type HalfHourRow, NESO_RECENT,
 } from "../src/sources.ts";
-import { ROLLUP_DAILY, UPSERT_HH, UPSERT_LIVE } from "../src/store.ts";
-
-const target = process.argv[2];
-if (target !== "--local" && target !== "--remote") throw new Error("Pass --local or --remote");
+import { mergeByTime, ROLLUP_DAILY, UPSERT_HH, UPSERT_LIVE } from "../src/store.ts";
+import { inline, load, pool, target } from "./d1.ts";
 
 const now = Math.floor(Date.now() / 1000);
 const start = Math.floor(now / DAY) * DAY - 366 * DAY;
-
-/** Runs jobs a few at a time, retrying each, to stay gentle on free public APIs. */
-async function pool<T>(jobs: (() => Promise<T>)[], size = 5): Promise<T[]> {
-  const out: T[] = [];
-  let next = 0;
-  await Promise.all(Array.from({ length: size }, async () => {
-    while (next < jobs.length) {
-      const i = next++;
-      for (let tries = 1; ; tries++) {
-        try { out[i] = await jobs[i]!(); break; } catch (err) {
-          if (tries === 4) throw err;
-          await new Promise((r) => setTimeout(r, 1000 * 2 ** tries));
-        }
-      }
-    }
-  }));
-  return out;
-}
 
 const chunks = (days: number) => {
   const out: [number, number][] = [];
@@ -71,7 +47,7 @@ const [fuel, price, carbon, solar, historic, recent, live] = await Promise.all([
   fetchFuel("FUELINST", now - DAY, now),
 ]);
 
-const rows = mergeRows([
+const rows = mergeByTime([
   ...fuel.flat().map(({ links: _, ...r }): HalfHourRow => r),
   ...price.flat(), ...carbon.flat(), ...solar.flat(), ...historic, ...recent.rows,
 ]).filter((r) => r.ts >= start && r.ts <= now + 2 * DAY);
@@ -83,23 +59,7 @@ for (const col of ["wind", "embedded_wind", "solar_pv", "price", "carbon"] as co
   console.log(`  ${col.padEnd(14)} ${((100 * have) / expected).toFixed(1)}% complete`);
 }
 
-const inline = (sql: string, data: unknown[]) => {
-  const out: string[] = [];
-  // D1 caps a statement at 100 KB.
-  for (let i = 0; i < data.length; i += 200) {
-    out.push(sql.replace("?1", () => `'${JSON.stringify(data.slice(i, i + 200)).replaceAll("'", "''")}'`) + ";");
-  }
-  return out;
-};
 const sql = [...inline(UPSERT_HH, rows), ...inline(UPSERT_LIVE, live), ROLLUP_DAILY.replace("?1", String(start)) + ";"];
 
-const dir = mkdtempSync(join(tmpdir(), "gridmonitor-"));
-try {
-  const file = join(dir, "backfill.sql");
-  writeFileSync(file, sql.join("\n"));
-  console.log(`Loading ${rows.length} half-hours and ${live.length} five-minute rows...`);
-  const run = spawnSync("npx", ["wrangler", "d1", "execute", "DB", target, "--yes", "--file", file], { stdio: "inherit" });
-  process.exitCode = run.status ?? 1;
-} finally {
-  rmSync(dir, { recursive: true });
-}
+console.log(`Loading ${rows.length} half-hours and ${live.length} five-minute rows...`);
+load(sql);

@@ -8,13 +8,13 @@ export const NESO_RECENT = "177f6fa4-ae49-4182-81ea-0c6b35f26ca6";
 export interface MeteredRow {
   ts: number;
   wind: number; gas: number; hydro: number; biomass: number;
-  nuclear: number; imports: number; other: number;
+  nuclear: number; imports: number; coal: number; storage: number; other: number;
   links: Record<string, number>;
 }
 export interface HalfHourRow {
   ts: number;
   wind?: number; gas?: number; hydro?: number; biomass?: number;
-  nuclear?: number; imports?: number; other?: number;
+  nuclear?: number; imports?: number; coal?: number; storage?: number; other?: number;
   embedded_wind?: number; solar_pv?: number; solar_neso?: number;
   price?: number; carbon?: number;
 }
@@ -27,7 +27,7 @@ export const toUnix = (iso: string): number => {
 /** Minute precision: the Carbon Intensity API rejects seconds. */
 export const toIso = (ts: number): string => new Date(ts * 1000).toISOString().slice(0, 16) + "Z";
 
-async function getJson<T>(url: string): Promise<T> {
+export async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url, {
     headers: { "User-Agent": "gridmonitor", Accept: "application/json" },
     signal: AbortSignal.timeout(20_000),
@@ -40,11 +40,12 @@ async function getJson<T>(url: string): Promise<T> {
 
 export interface FuelRecord { startTime: string; publishTime: string; fuelType: string; generation: number }
 
-const FUEL_GROUP: Record<string, "wind" | "gas" | "hydro" | "biomass" | "nuclear"> = {
+const FUEL_GROUP: Record<string, "wind" | "gas" | "hydro" | "biomass" | "nuclear" | "coal" | "storage"> = {
   WIND: "wind", CCGT: "gas", OCGT: "gas", NPSHYD: "hydro", BIOMASS: "biomass", NUCLEAR: "nuclear",
+  COAL: "coal", OIL: "coal", PS: "storage",
 };
 
-/** Folds fuel records into one row per period. Unlisted fuels (storage, coal, oil...) go to "other". */
+/** Folds fuel records into one row per period. Unlisted fuels go to "other". */
 export function groupFuel(records: FuelRecord[]): MeteredRow[] {
   const latest = new Map<string, FuelRecord>();
   for (const r of records) {
@@ -57,7 +58,7 @@ export function groupFuel(records: FuelRecord[]): MeteredRow[] {
     const ts = toUnix(r.startTime);
     let row = rows.get(ts);
     if (!row) {
-      row = { ts, wind: 0, gas: 0, hydro: 0, biomass: 0, nuclear: 0, imports: 0, other: 0, links: {} };
+      row = { ts, wind: 0, gas: 0, hydro: 0, biomass: 0, nuclear: 0, imports: 0, coal: 0, storage: 0, other: 0, links: {} };
       rows.set(ts, row);
     }
     if (r.fuelType.startsWith("INT")) {
@@ -147,11 +148,4 @@ export async function fetchNeso(resource: string, opts: { from?: number; to?: nu
   }
   const { result } = await getJson<{ result: { records: NesoRecord[]; total: number } }>(`${NESO}?${q}`);
   return { rows: parseNeso(result.records), total: result.total };
-}
-
-/** Merges partial rows for the same period from different sources. */
-export function mergeRows(rows: HalfHourRow[]): HalfHourRow[] {
-  const out = new Map<number, HalfHourRow>();
-  for (const r of rows) out.set(r.ts, { ...out.get(r.ts), ...r });
-  return [...out.values()].sort((a, b) => a.ts - b.ts);
 }

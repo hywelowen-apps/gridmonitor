@@ -39,3 +39,15 @@ export function niceTicks(min: number, max: number, count = 5): number[] {
   for (let k = Math.floor(min / step); k * step < max + step * 0.999; k++) ticks.push(k * step);
   return ticks;
 }
+
+/** Path for a slice of a ring. Angles are fractions of a turn, clockwise from the top. */
+export function arc(r0: number, r1: number, from: number, to: number): string {
+  const at = (r: number, turn: number) => {
+    const a = (turn - 0.25) * 2 * Math.PI;
+    return `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`;
+  };
+  // A full circle has no distinct start and end, so draw it as two halves.
+  if (to - from > 0.9999) return arc(r0, r1, from, from + 0.5) + arc(r0, r1, from + 0.5, from + 0.9999);
+  const big = to - from > 0.5 ? 1 : 0;
+  return `M${at(r1, from)}A${r1} ${r1} 0 ${big} 1 ${at(r1, to)}L${at(r0, to)}A${r0} ${r0} 0 ${big} 0 ${at(r0, from)}Z`;
+}

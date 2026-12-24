@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "GB Grid Monitor",
-  "short_name": "GB Grid",
-  "description": "Live electricity generation, imports, price and carbon intensity for Great Britain.",
+  "name": "Grid Monitor",
+  "short_name": "Grid Monitor",
+  "description": "Live electricity generation, imports, price and carbon intensity for Great Britain and 26 other European countries.",
   "lang": "en-GB",
   "start_url": "/",
   "scope": "/",

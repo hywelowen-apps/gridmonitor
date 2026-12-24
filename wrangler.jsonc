@@ -8,7 +8,8 @@
   "assets": { "directory": "dist", "not_found_handling": "404-page", "run_worker_first": ["/api/*"] },
   "routes": [{ "pattern": "grid.hywelowen.org", "custom_domain": true }],
   "workers_dev": false,
-  "triggers": { "crons": ["*/5 * * * *"] },
+  // Each run does one small job; src/window.ts decides which.
+  "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true },
   "d1_databases": [
     { "binding": "DB", "database_name": "gridmonitor", "database_id": "39c43fb1-b668-4212-9d81-eeb281b9cec2", "migrations_dir": "migrations" }
