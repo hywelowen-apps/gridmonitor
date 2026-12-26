@@ -92,6 +92,7 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
     const was = picked;
     pick(null);
     if (was) places.get(was)!.focus({ preventScroll: true });
+    if (root.getBoundingClientRect().top < 0) showMap(); // closed from further down the panel
   };
   $("panel-close").addEventListener("click", close);
   $("panel-more").addEventListener("click", () => {
@@ -105,7 +106,9 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
   // ---- What is visible
 
   const isNarrow = () => width < 720;
-  const extent = (): Extent => ({ width: WIDTH, height: HEIGHT, widest: isNarrow() ? NARROW : WIDTH });
+  /** A phone on its side, where the panel sits beside the map: the same condition as in style.css. */
+  const sideways = matchMedia("(max-height: 500px) and (min-width: 600px)");
+  const extent = (): Extent => ({ width: WIDTH, height: HEIGHT, widest: isNarrow() && !sideways.matches ? NARROW : WIDTH });
   const tall = () => (view.across * HEIGHT) / extent().widest;
 
   /** Changes the visible area. `byHand` is false for the views the map chooses itself. */
@@ -259,14 +262,22 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
     }
   }
 
+  /** On phones the panel is part of the page, so scroll until the map is at the top with the panel by it. */
+  function showMap() {
+    if (getComputedStyle(panel).position === "absolute") return;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // Beside the panel the map is sticky, so its own position does not say where the row starts.
+    const top = sideways.matches && picked ? panel : root;
+    top.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+  }
+
   function pick(id: string | null) {
     const changed = id !== picked;
     picked = id;
     if (changed && isNarrow()) home();
     draw();
     panel.hidden = !id;
-    // On phones the panel covers the bottom of the screen, so bring the map above it.
-    if (id && changed && getComputedStyle(panel).position === "fixed") root.scrollIntoView({ block: "start" });
+    if (id && changed) showMap();
     if (id) void fillPanel(id, changed);
   }
 
@@ -281,7 +292,7 @@ export function startMap(get: Get, openCountry: (code: string) => void) {
     $("panel-more").textContent = `See all figures for ${PLACES[id]}`;
     if (changed) {
       $("panel-mix").hidden = true; // never leave one country's mix under another's name
-      panel.scrollTop = 0;
+      panel.scrollTop = 0; // on large screens it scrolls by itself
       $("panel-note").textContent = country ? "Loading energy mix…" : "No energy mix is available for this country.";
     }
     if (!country) return;

@@ -68,6 +68,7 @@ export function drawMix(root: HTMLElement, table: HTMLElement, p: Point | null, 
   // After a tap, keep the reading until the pointer goes elsewhere.
   el.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") clear(); });
   el.addEventListener("pointerdown", (e) => { if (e.target === el) clear(); });
+  el.addEventListener("pointercancel", clear); // the touch turned out to be the start of a scroll
   rest();
   root.replaceChildren(el, middle);
 

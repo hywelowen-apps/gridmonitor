@@ -166,7 +166,22 @@ a { color: inherit; }
   .tiles { grid-template-columns: 1fr 1fr; align-items: start; }
   .hero { grid-column: 1 / -1; }
   .value { font-size: 20px; }
-  #map-panel { position: fixed; z-index: 2; top: auto; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); left: 8px; width: auto; max-height: 52vh; }
+}
+/* On phones the panel is part of the page, so that there is only one thing to scroll. */
+@media (max-width: 720px), (max-height: 500px) and (min-width: 600px) {
+  #map, #map-panel { scroll-margin-top: 8px; }
+  #map-panel { position: relative; top: auto; right: auto; width: auto; max-height: none; overflow: visible; margin-top: 12px; box-shadow: none; }
+  #map-panel .pie { max-width: 200px; }
+  #map-panel table { font-size: 15px; }
+  #map-panel th, #map-panel td { padding-top: 5px; padding-bottom: 5px; }
+}
+/* On their side, there is room for it beside the map, which stays in sight. */
+@media (max-height: 500px) and (min-width: 600px) {
+  #map-card:has(#map-panel:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 280px); column-gap: 14px; align-items: start; }
+  #map-card > * { grid-column: 1 / -1; }
+  #map-card > #map-area { grid-column: 1; }
+  #map-card > #map-panel { grid-column: 2; margin-top: 0; }
+  #map-card:has(#map-panel:not([hidden])) #map-area { position: sticky; top: 8px; }
 }
 @media (max-width: 520px) {
   header { flex-wrap: wrap; }
