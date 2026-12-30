@@ -14,7 +14,8 @@ copies pick up a new deployment the next time they open with a signal. The servi
 only runs in built versions (`npx vite build`), not under `vite dev`.
 
 The icons are rendered from `public/leaf.svg` (`inkscape public/leaf.svg -w 512 -o public/leaf-512.png`, and
-the same for 192 and 180). Give a changed icon a new file name, because installed copies keep the old file.
+the same for 192 and 180). `leaf-maskable-512.png` is the one Android crops, so it has more space around
+the leaf: `viewBox="8 8 92 92"`.
 
 ## Countries
 

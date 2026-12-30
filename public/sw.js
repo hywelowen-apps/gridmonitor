@@ -1,6 +1,6 @@
 // Lets the installed app open without a signal: always tries the network first,
 // then falls back to the last page and figures that loaded.
-const CACHE = "grid-v2";
+const CACHE = "grid-v3";
 const PAGE = "/";
 const PATIENCE = 6000;
 
@@ -9,9 +9,10 @@ async function savePage(response) {
   const html = await response.clone().text();
   const files = [...new Set([...html.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1]))];
   const cache = await caches.open(CACHE);
-  const missing = [];
-  for (const f of files) if (!(await cache.match(f))) missing.push(f);
-  await cache.addAll(missing);
+  const wanted = [];
+  // Vite gives changed files in /assets/ a new name. The rest, such as the manifest, keep theirs, so fetch them again.
+  for (const f of files) if (!f.startsWith("/assets/") || !(await cache.match(f))) wanted.push(f);
+  await cache.addAll(wanted);
   await cache.put(PAGE, response);
   for (const { url } of await cache.keys()) {
     const { pathname } = new URL(url);
