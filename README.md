@@ -13,6 +13,9 @@ installable, and `public/sw.js` keeps the last page and figures for use offline.
 copies pick up a new deployment the next time they open with a signal. The service worker
 only runs in built versions (`npx vite build`), not under `vite dev`.
 
+The icons are rendered from `public/leaf.svg` (`inkscape public/leaf.svg -w 512 -o public/leaf-512.png`, and
+the same for 192 and 180). Give a changed icon a new file name, because installed copies keep the old file.
+
 ## Countries
 
 Great Britain comes from Elexon, NESO, Sheffield Solar and the Carbon Intensity API, every five
